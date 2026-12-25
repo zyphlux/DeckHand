@@ -74,7 +74,7 @@ fn add(p: &mut DeckPage, kind: &str, title: &str, target: Option<&str>) {
             height,
             target: target.map(String::from),
             text: None,
-            accent: "mint".into(),
+            accent: "auto".into(),
             icon: None,
             show_label: None,
             show_value: None,
@@ -116,11 +116,22 @@ fn compact(state: Option<&DeviceState>) -> DeckProfile {
     }
     let mut mixer = page("混音", 1);
     add(&mut mixer, "mixer", "混音", None);
+    // The tray flyout gets its own short page instead of the whole home page.
+    let mut tray = page("托盘", 2);
+    for (kind, title) in [
+        ("output-volume", "音量"),
+        ("output-picker", "输出"),
+        ("input-volume", "麦克风"),
+        ("media", "媒体"),
+    ] {
+        add(&mut tray, kind, title, None)
+    }
     DeckProfile {
         version: 1,
         home_page_id: home.id.clone(),
         columns: 4,
-        pages: vec![home, mixer],
+        flyout_page_id: Some(tray.id.clone()),
+        pages: vec![home, mixer, tray],
     }
 }
 
@@ -194,7 +205,10 @@ pub fn validate(p: &DeckProfile) -> Result<()> {
                         .is_some_and(crate::command::launch_target))
                 || w.text.as_ref().is_some_and(|v| !fits(v, 500))
                 || w.target.as_ref().is_some_and(|v| !fits(v, 2048))
-                || !matches!(w.accent.as_str(), "mint" | "blue" | "violet" | "amber")
+                || !matches!(
+                    w.accent.as_str(),
+                    "auto" | "mint" | "blue" | "violet" | "amber"
+                )
                 || !(1..=cols).contains(&w.width)
                 || !(1..=6).contains(&w.height)
                 || !(0..=cols - w.width).contains(&w.x)
@@ -212,6 +226,11 @@ pub fn validate(p: &DeckProfile) -> Result<()> {
     }
     if !p.pages.iter().any(|page| page.id == p.home_page_id) {
         return Err(Invalid("默认主页不存在。"));
+    }
+    if let Some(id) = &p.flyout_page_id
+        && !p.pages.iter().any(|page| &page.id == id)
+    {
+        return Err(Invalid("托盘快捷面板页面不存在。"));
     }
     Ok(())
 }

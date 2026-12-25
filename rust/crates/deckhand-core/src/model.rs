@@ -260,6 +260,9 @@ pub struct DeckProfile {
     pub home_page_id: String,
     pub columns: i32,
     pub pages: Vec<DeckPage>,
+    /// Page shown by the tray flyout. `None` lets the UI show its small default set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flyout_page_id: Option<String>,
 }
 
 fn one() -> i32 {

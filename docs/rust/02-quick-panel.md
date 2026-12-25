@@ -124,3 +124,31 @@ The app is bilingual. The UI language is `zh-CN` or `en`.
 - **Host tray:** reads `ui-settings.json` (same rule for `null`) each time the menu opens, so the menu is 打开控制面 / 打开工作室 / 退出应用与后台, or *Open control panel* / *Open studio* / *Quit DeckHand*.
 - **Switcher:** in the ⋯ overflow menu: 语言 / Language → 中文 · English. In `?mock` browser runs, the preference is kept in localStorage.
 - **Installer:** already Chinese + English.
+
+## 6. Colour by kind (user feedback: "now it's all green, I don't like it")
+
+The v1 design gave each kind its own colour, and the user liked that. Restore it:
+
+- `Accent` gains the value `"auto"`, which means "use the kind colour". New widgets and new default decks use `"auto"`.
+- **Legacy decks:** the C# app wrote `"mint"` for every widget. When **every** widget in a loaded profile is `"mint"`, the UI treats them all as `"auto"`, and the next save writes `"auto"`. An explicit colour chosen in the inspector always wins.
+- **Kind colours:**
+
+  | Colour | Kinds |
+  | --- | --- |
+  | blue | output-volume, audio-device, audio-cycle, output-picker, app-volume, mixer, bluetooth |
+  | mint | input-volume, input-picker, media |
+  | amber | display-brightness, display-sdr, hdr, power-mode |
+  | violet | scene, action, launch, preset, keep-awake, lock, screen-off |
+  | neutral (no fill, muted icon) | clock, performance, note |
+
+- **The colour shows on:** the slider fill and icon, the toggle's "on" fill, the active chip and the button icon. Surfaces stay neutral.
+- **Inspector:** the colour row starts with "自动 / Auto", then mint, blue, violet and amber.
+
+## 7. Tray flyout is its own page (user feedback: "the flyout shouldn't contain everything; it should be customizable, otherwise it's unusable")
+
+- `DeckProfile.FlyoutPageId` (optional string) names the page the flyout shows. It's validated to exist and omitted from JSON when null.
+- New default decks add a page 托盘 holding output-volume, output-picker, input-volume and media, and point `FlyoutPageId` at it.
+- **When `FlyoutPageId` is null** (all legacy decks), the flyout does **not** show the home page. It shows a built-in default set (the same four controls) rendered from live state, plus a one-line hint button "自定义托盘面板 / Customize tray panel". Pressing it opens the main window in edit mode on a new page 托盘 (pre-filled with those four controls) and sets `FlyoutPageId` in the draft; the user saves.
+- **Page settings:** a switch "用作托盘快捷面板 / Use as tray panel" (only one page at a time). The flyout's pencil button opens the main window in edit mode on the flyout page via `open_window('main')` plus a startup hint, e.g. a `?edit=<pageId>` query handled by the main route.
+- The flyout lays out its page as one column of full-width rows: sliders, pickers and media each take a full row, and 1×1 toggles/buttons pack 4 per row. It ignores the page's column count, so nothing gets squeezed.
+- **General rule for every window:** if a column would be narrower than 84 px, the grid falls back to the same stacked single-column layout (ordered by y, x). A slider must never shrink to a stub like "Odys…".

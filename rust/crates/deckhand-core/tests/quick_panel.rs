@@ -292,3 +292,53 @@ fn first_run_layout_and_wire_names() {
     assert_eq!(json["KeepAwake"], false);
     assert_eq!(json["Displays"][1]["HdrSupported"], true);
 }
+
+#[test]
+fn auto_accent_is_valid_and_default_for_new_decks() {
+    let mut p = deckhand_core::deck::create_default();
+    assert!(
+        p.pages
+            .iter()
+            .flat_map(|pg| &pg.widgets)
+            .all(|w| w.accent == "auto")
+    );
+    deckhand_core::deck::validate(&p).unwrap();
+    // A legacy explicit accent still validates; an unknown one does not.
+    let w = p
+        .pages
+        .iter_mut()
+        .flat_map(|pg| &mut pg.widgets)
+        .next()
+        .unwrap();
+    w.accent = "mint".into();
+    deckhand_core::deck::validate(&p).unwrap();
+    let w = p
+        .pages
+        .iter_mut()
+        .flat_map(|pg| &mut pg.widgets)
+        .next()
+        .unwrap();
+    w.accent = "pink".into();
+    assert!(deckhand_core::deck::validate(&p).is_err());
+}
+
+#[test]
+fn flyout_page_is_optional_and_must_exist() {
+    let mut p = deckhand_core::deck::create_default();
+    let tray = p
+        .flyout_page_id
+        .clone()
+        .expect("default deck has a tray page");
+    assert!(
+        p.pages
+            .iter()
+            .any(|pg| pg.id == tray && pg.widgets.len() == 4)
+    );
+    deckhand_core::deck::validate(&p).unwrap();
+    p.flyout_page_id = None;
+    deckhand_core::deck::validate(&p).unwrap();
+    // Absent field: not serialized, so legacy files round-trip unchanged.
+    assert!(!serde_json::to_string(&p).unwrap().contains("FlyoutPageId"));
+    p.flyout_page_id = Some(uuid::Uuid::new_v4().to_string());
+    assert!(deckhand_core::deck::validate(&p).is_err());
+}
