@@ -1,0 +1,7 @@
+[package]
+name = "deckhand-win"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+deckhand-core = { path = "../deckhand-core" }
