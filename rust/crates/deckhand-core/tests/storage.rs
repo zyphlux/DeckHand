@@ -18,6 +18,18 @@ fn default_and_generated_decks() {
     let state = SimulatedAdapter::default().read().unwrap();
     let generated = create_from_devices(&state);
     validate(&generated).unwrap();
+    for deck in [&p, &generated] {
+        assert_eq!(
+            deck.pages
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>(),
+            ["主页", "混音", "托盘"]
+        );
+        for page in &deck.pages {
+            assert!(page.widgets.iter().all(|w| w.title.is_empty()));
+        }
+    }
     let widgets = &generated.pages[0].widgets;
     assert!(widgets.iter().any(|w| w.kind == "output-volume"));
     for kind in ["display-brightness", "hdr"] {

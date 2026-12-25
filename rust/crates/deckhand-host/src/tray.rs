@@ -61,7 +61,7 @@ fn launch(dir: &Path, window: &str) {
 }
 struct Labels {
     panel: &'static str,
-    studio: &'static str,
+    devices: &'static str,
     quit: &'static str,
     tip: &'static str,
 }
@@ -69,14 +69,14 @@ struct Labels {
 fn labels(dir: &Path, system: &str) -> Labels {
     match effective_language(&UiSettings::load(dir), system) {
         "zh-CN" => Labels {
-            panel: "打开控制面",
-            studio: "打开工作室",
-            quit: "退出应用与后台",
+            panel: "打开 DeckHand",
+            devices: "设备",
+            quit: "退出 DeckHand",
             tip: "DeckHand 快捷面板",
         },
         _ => Labels {
-            panel: "Open control panel",
-            studio: "Open studio",
+            panel: "Open DeckHand",
+            devices: "Devices",
             quit: "Quit DeckHand",
             tip: "DeckHand Quick Panel",
         },
@@ -98,7 +98,7 @@ fn menu(hwnd: HWND, labels: Labels) -> Option<Action> {
         }
         for (id, label) in [
             (1, labels.panel),
-            (2, labels.studio),
+            (2, labels.devices),
             (0, ""),
             (3, labels.quit),
         ] {
@@ -294,11 +294,11 @@ mod tests {
         let dir = temp.path();
         let zh = labels(dir, "zh-HK");
         assert_eq!(
-            (zh.panel, zh.studio, zh.quit, zh.tip),
+            (zh.panel, zh.devices, zh.quit, zh.tip),
             (
-                "打开控制面",
-                "打开工作室",
-                "退出应用与后台",
+                "打开 DeckHand",
+                "设备",
+                "退出 DeckHand",
                 "DeckHand 快捷面板"
             )
         );
@@ -310,10 +310,10 @@ mod tests {
         .unwrap();
         let en = labels(dir, "zh-HK");
         assert_eq!(
-            (en.panel, en.studio, en.quit, en.tip),
+            (en.panel, en.devices, en.quit, en.tip),
             (
-                "Open control panel",
-                "Open studio",
+                "Open DeckHand",
+                "Devices",
                 "Quit DeckHand",
                 "DeckHand Quick Panel"
             )

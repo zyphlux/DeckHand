@@ -3,7 +3,7 @@
   "identifier": "default",
   "description": "Capability for local DeckHand windows",
   "windows": [
-    "main", "studio", "flyout"
+    "main", "flyout"
   ],
   "permissions": [
     "core:default"
