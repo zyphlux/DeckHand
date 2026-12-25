@@ -10,7 +10,8 @@
     "prepare": "svelte-kit sync || echo ''",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-    "tauri": "node tauri.mjs"
+    "tauri": "node tauri.mjs",
+    "licenses": "node scripts/third-party-licenses.mjs"
   },
   "license": "UNLICENSED",
   "dependencies": {
