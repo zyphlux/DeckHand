@@ -1,0 +1,20 @@
+# DeckHand UI permissions
+
+The default capability matches only the local main, studio and flyout windows. No remote origins are authorized.
+
+| Grant | Use |
+| --- | --- |
+| `core:default` | Tauri core defaults, including event listen and unlisten for `deckhand://state`. Event emit and emit-to are also bundled by Tauri. Events are presentation data and never authorize device operations. |
+
+There are no extra plugin or window grants. Rust owns window creation, focus, positioning, blur dismissal and the single-instance callback. The single-instance plugin has no frontend API. The last window closes normally so Tauri exits. There are no shell, filesystem or opener plugins.
+
+## Application commands
+
+- `host_call` checks the core v1 validator before sending a single framed command. Host lifecycle commands are unavailable to webviews. The host still validates requests, workflow definitions and device targets.
+- `metrics` sends only `metrics.get`.
+- `deck_load` and `deck_save` share one DeckStore. The backend chooses the data directory and checks the file before saving. A failed load locks out saves for the lifetime of the store.
+- `open_window` takes only main, studio or flyout. No URL or executable path comes from the webview.
+
+The production CSP limits scripts to local assets and Tauri-generated hashes or nonces. Inline styles support dynamic control positions. Images may use local assets or data URLs. Connections are restricted to self and Tauri IPC. Frames, objects and base URL changes are blocked.
+
+For isolated runs set a unique nonempty `DECKHAND_TEST_INSTANCE` and point both `DECKHAND_DATA_DIR` (app) and `DECKHAND_TEST_DATA_DIR` (host) at a temporary directory. Start the simulated host with `--simulate` before launching the UI. The instance suffix isolates the pipe and the app's single-instance lock. The optional `DECKHAND_HOST_EXE` is a process environment override, never a command argument from the frontend.

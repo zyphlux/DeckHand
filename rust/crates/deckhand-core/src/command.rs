@@ -40,7 +40,8 @@ pub(crate) fn needs_target(t: &str) -> bool {
     )
 }
 
-fn validate(c: &Command) -> std::result::Result<(), (&'static str, &'static str)> {
+/// Check v1 arguments and the command allow-list before dispatch or transport.
+pub fn validate(c: &Command) -> std::result::Result<(), (&'static str, &'static str)> {
     let t = c.r#type.as_str();
     let invalid = |msg| Err(("INVALID_ARGUMENT", msg));
     if c.version != 1 {

@@ -1,0 +1,80 @@
+use super::*;
+use std::{fs, time::Duration};
+use tauri::async_runtime::block_on;
+
+#[test]
+fn deck_round_trip_and_corruption_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("deck.json");
+    let deck = Arc::new(Mutex::new(DeckStore::new(dir.path())));
+    let profile = deckhand_core::deck::create_default();
+    block_on(save(&deck, profile.clone())).unwrap();
+    assert_eq!(deck.lock().unwrap().load(), profile);
+    fs::write(&file, "{").unwrap();
+    assert!(block_on(save(&deck, profile.clone())).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{");
+    fs::remove_file(file).unwrap();
+    assert!(block_on(save(&deck, profile)).is_err());
+}
+
+#[test]
+fn rejects_lifecycle_and_unknown_commands_locally() {
+    for kind in ["host.stop", "host.ping", "shell"] {
+        let c = Command::new(kind);
+        let (_, message) = deckhand_core::command::validate(&c).unwrap_err();
+        assert_eq!(block_on(host_call(c)).unwrap_err(), message);
+    }
+}
+
+#[test]
+fn simulated_pipe() {
+    // A separate process avoids mutating the parallel test runner's environment.
+    if env::var_os("DECKHAND_PIPE_FIXTURE").is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = std::process::Command::new(env::current_exe().unwrap())
+            .args(["--exact", "tests::simulated_pipe"])
+            .env("DECKHAND_PIPE_FIXTURE", "1")
+            .env(
+                "DECKHAND_TEST_INSTANCE",
+                format!(".{}", Command::new("state.get").id),
+            )
+            .env("DECKHAND_TEST_DATA_DIR", dir.path())
+            .env("DECKHAND_DATA_DIR", dir.path())
+            .env_remove("DECKHAND_TRAY")
+            .status()
+            .unwrap();
+        assert!(result.success());
+        return;
+    }
+    assert!(!env::var("DECKHAND_TEST_INSTANCE").unwrap().is_empty());
+    let server = std::thread::spawn(|| deckhand_host::run(true).unwrap());
+    block_on(async {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while !host::ping().await {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            let stream = tokio::spawn(host::subscribe(move |s| {
+                let _ = tx.send(s);
+            }));
+            let first = rx.recv().await.unwrap();
+            assert_eq!(first.devices.audio.devices[0].id, "demo-audio");
+            let mut c = Command::new("audio.volume.set");
+            c.value = Some(37.);
+            assert!(host_call(c).await.unwrap().success);
+            let changed = rx.recv().await.unwrap();
+            assert!(changed.sequence > first.sequence);
+            assert_eq!(changed.devices.audio.volume, 0.37);
+            host::stop_fixture().await;
+            server.join().unwrap();
+            let restarted = std::thread::spawn(|| deckhand_host::run(true).unwrap());
+            let fresh = rx.recv().await.unwrap();
+            assert_ne!(fresh.epoch, first.epoch);
+            stream.abort();
+            host::stop_fixture().await;
+            restarted.join().unwrap();
+        })
+        .await
+        .unwrap();
+    });
+}
