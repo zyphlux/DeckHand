@@ -20,4 +20,8 @@ M2 增量：audio.input.set、audio.input.volume.set、audio.mute.set、audio.in
 
 去重范围：同一主机 epoch 内最近 256 个已处理请求，按命令 GUID 匹配；相同 ID 不同参数返回 ID_CONFLICT。该缓存不跨主机重启，不能用于自动重试副作用操作。命令错误可能是执行后的读回失败，使用 UNKNOWN 避免声称操作未发生。
 
-M1 为请求/响应快照，尚未实现持续订阅、外部设备变更推送和 HTTP/WSS。跨端推送在后续阶段引入；当前用户可点击刷新。
+## v1.1 additions
+
+On a fresh connection send one valid command with a new GUID, `Type: "state.subscribe"` and `Version: 1`. The host immediately returns a normal framed Reply with the subscription Id, Success true, Code "OK" and a complete State. Keep reading the same connection for further replies in this format. All other v1 requests remain one-shot.
+
+Device notifications and successful writes drive updates. Snapshots are coalesced to the latest state at most once per 100 ms. Sequence may skip values. Close the connection to unsubscribe. Up to eight streams are accepted (BUSY at capacity). The host drops disconnected clients and writes stalled for two seconds. Reconnect with a fresh Id for a new snapshot.

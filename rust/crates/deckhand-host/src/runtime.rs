@@ -16,7 +16,7 @@ use std::{
 };
 use windows_sys::Win32::{Foundation::*, System::Threading::*};
 
-fn log(dir: &Path, line: &str) -> io::Result<()> {
+pub(crate) fn log(dir: &Path, line: &str) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let file = dir.join("host.log");
     if file.metadata().is_ok_and(|m| m.len() > 1024 * 1024) {
@@ -66,14 +66,46 @@ fn run_with_adapter(
     name: &str,
     sid: &str,
     dir: PathBuf,
+    hub: std::sync::Arc<crate::push::Hub>,
     adapter: impl DeviceAdapter,
+    simulate: bool,
     launch: fn(&SavedAction) -> deckhand_core::Result<()>,
 ) -> io::Result<()> {
     let adapter = WorkflowAdapter::new(adapter, &dir, launch);
-    let service = CommandService::new(adapter).with_log(move |line| {
-        let _ = log(&dir, line);
-    });
-    pipe::serve(name, sid, |c| dispatch(&service, c))
+    let writes = hub.clone();
+    let logs = dir.clone();
+    let service = CommandService::new(adapter)
+        .with_write_listener(move |state| writes.written(state))
+        .with_log(move |line| {
+            let _ = log(&logs, line);
+        });
+    let stop = pipe::event()?;
+    let tray = (!simulate && env::var_os("DECKHAND_TEST_INSTANCE").is_none())
+        || env::var_os("DECKHAND_TRAY").is_some_and(|v| v == "1");
+    let menu = crate::tray::MenuOwner::default();
+    std::thread::scope(|scope| {
+        if !simulate || tray {
+            let events = hub.clone();
+            scope.spawn(|| {
+                if let Err(e) = crate::tray::run(&stop, events, &dir, tray, &menu) {
+                    let _ = log(&dir, &format!("窗口初始化失败：{e}"));
+                }
+            });
+        }
+        let result = pipe::serve(
+            name,
+            sid,
+            &stop,
+            hub,
+            |c| dispatch(&service, c),
+            || service.observe(),
+        );
+        unsafe {
+            SetEvent(stop.as_raw_handle());
+        }
+        menu.cancel();
+        result
+    })
 }
 
 pub fn run(simulate: bool) -> Result<(), Box<dyn std::error::Error>> {
@@ -99,11 +131,29 @@ pub fn run(simulate: bool) -> Result<(), Box<dyn std::error::Error>> {
             .join("DeckHand"),
     };
     migrate_legacy_data(&dir);
+    let hub = std::sync::Arc::new(crate::push::Hub::default());
     let result = if simulate {
-        run_with_adapter(&name, &sid, dir, SimulatedAdapter::default(), |_| Ok(()))
+        run_with_adapter(
+            &name,
+            &sid,
+            dir,
+            hub,
+            SimulatedAdapter::default(),
+            true,
+            |_| Ok(()),
+        )
     } else {
+        let events = hub.clone();
+        let _audio = deckhand_win::audio::watch_with_volume(move |_| events.changed())
+            .map_err(|e| {
+                let _ = log(&dir, &e.to_string());
+            })
+            .ok();
+        let events = hub.clone();
         let sync = if suffix.is_empty() {
-            Some(CommunicationSync::new(&dir)?)
+            Some(CommunicationSync::with_notifications(&dir, move || {
+                events.changed()
+            })?)
         } else {
             None
         };
@@ -111,7 +161,9 @@ pub fn run(simulate: bool) -> Result<(), Box<dyn std::error::Error>> {
             &name,
             &sid,
             dir,
-            WindowsAdapter::new(sync),
+            hub.clone(),
+            WindowsAdapter::new(sync).with_notifications(move || hub.changed()),
+            false,
             shortcuts::execute,
         )
     };

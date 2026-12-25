@@ -1,6 +1,9 @@
 use super::{Error, Flow, Result, Role, enumerator, mta};
 use std::{sync::mpsc, thread};
-use windows::Win32::{Foundation::PROPERTYKEY, Media::Audio::*};
+use windows::Win32::{
+    Foundation::PROPERTYKEY,
+    Media::Audio::{Endpoints::*, *},
+};
 use windows_core::{PCWSTR, implement};
 
 /// Invalidation events. Re-read the current state after a burst of changes.
@@ -11,6 +14,7 @@ pub enum Event {
     Added,
     Removed,
     PropertyChanged,
+    VolumeChanged,
 }
 
 #[implement(IMMNotificationClient)]
@@ -62,6 +66,35 @@ impl IMMNotificationClient_Impl for Client_Impl {
     }
 }
 
+#[implement(IAudioEndpointVolumeCallback)]
+struct VolumeClient(mpsc::Sender<Option<Event>>);
+impl IAudioEndpointVolumeCallback_Impl for VolumeClient_Impl {
+    fn OnNotify(&self, _: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> windows_core::Result<()> {
+        let _ = self.0.send(Some(Event::VolumeChanged));
+        Ok(())
+    }
+}
+struct Master(IAudioEndpointVolume, IAudioEndpointVolumeCallback);
+impl Drop for Master {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.0.UnregisterControlChangeNotify(&self.1);
+        }
+    }
+}
+fn masters(en: &IMMDeviceEnumerator, tx: &mpsc::Sender<Option<Event>>) -> Vec<Master> {
+    [eRender, eCapture]
+        .into_iter()
+        .filter_map(|flow| unsafe {
+            let device = en.GetDefaultAudioEndpoint(flow, eMultimedia).ok()?;
+            let endpoint = super::volume(&device).ok()?;
+            let callback: IAudioEndpointVolumeCallback = VolumeClient(tx.clone()).into();
+            endpoint.RegisterControlChangeNotify(&callback).ok()?;
+            Some(Master(endpoint, callback))
+        })
+        .collect()
+}
+
 struct Registration(IMMDeviceEnumerator, IMMNotificationClient);
 impl Drop for Registration {
     fn drop(&mut self) {
@@ -88,18 +121,36 @@ impl Drop for Subscription {
 }
 
 /// Register synchronously and dispatch events off the audio-service thread.
-pub fn watch(mut handler: impl FnMut(Event) + Send + 'static) -> Result<Subscription> {
+pub fn watch(handler: impl FnMut(Event) + Send + 'static) -> Result<Subscription> {
+    start(handler, false)
+}
+pub fn watch_with_volume(handler: impl FnMut(Event) + Send + 'static) -> Result<Subscription> {
+    start(handler, true)
+}
+fn start(mut handler: impl FnMut(Event) + Send + 'static, volume: bool) -> Result<Subscription> {
     let (tx, rx) = mpsc::channel();
     let sender = tx.clone();
     let (ready, status) = mpsc::channel();
     let worker = thread::Builder::new().spawn(move || {
         mta(move || {
             let en = enumerator()?;
-            let client: IMMNotificationClient = Client(sender).into();
+            let client: IMMNotificationClient = Client(sender.clone()).into();
             unsafe { en.RegisterEndpointNotificationCallback(&client)? };
-            let _registration = Registration(en, client);
+            let registration = Registration(en, client);
+            let mut bindings = volume.then(|| masters(&registration.0, &sender));
             ready.send(()).map_err(|_| Error::Stopped)?;
             while let Ok(Some(event)) = rx.recv() {
+                if let Some(current) = &mut bindings
+                    && matches!(
+                        event,
+                        Event::DefaultChanged(_, Role::Multimedia)
+                            | Event::StateChanged
+                            | Event::Added
+                            | Event::Removed
+                    )
+                {
+                    *current = masters(&registration.0, &sender);
+                }
                 handler(event);
             }
             Ok(())

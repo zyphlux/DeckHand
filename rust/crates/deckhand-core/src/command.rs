@@ -75,6 +75,7 @@ fn validate(c: &Command) -> std::result::Result<(), (&'static str, &'static str)
         || matches!(
             t,
             "state.get"
+                | "state.subscribe"
                 | "metrics.get"
                 | "audio.commsync.set"
                 | "bluetooth.disconnect"
@@ -87,11 +88,13 @@ fn validate(c: &Command) -> std::result::Result<(), (&'static str, &'static str)
     Ok(())
 }
 
+type OnWrite = Box<dyn Fn(&StateEnvelope) + Send>;
 type Logger = Box<dyn FnMut(&str) + Send>;
 
 struct Session<A> {
     adapter: A,
     log: Option<Logger>,
+    on_write: Option<OnWrite>,
     sequence: i64,
     completed: VecDeque<(Command, Reply)>,
 }
@@ -103,6 +106,15 @@ struct Gate {
 }
 struct Permit<'a>(&'a Gate);
 impl Gate {
+    // Background reads also participate in admission so client waits stay bounded.
+    fn enter_background(&self) -> Option<Permit<'_>> {
+        let mut busy = self
+            .ready
+            .wait_while(self.busy.lock().ok()?, |busy| *busy)
+            .ok()?;
+        *busy = true;
+        Some(Permit(self))
+    }
     fn enter(&self) -> Option<Permit<'_>> {
         let (mut busy, _) = self
             .ready
@@ -137,6 +149,7 @@ impl<A: DeviceAdapter> CommandService<A> {
             session: Mutex::new(Session {
                 adapter,
                 log: None,
+                on_write: None,
                 sequence: 0,
                 completed: VecDeque::new(),
             }),
@@ -149,6 +162,26 @@ impl<A: DeviceAdapter> CommandService<A> {
             session.log = Some(Box::new(log));
         }
         self
+    }
+
+    /// Called in sequence order, before releasing the adapter. Must not block on clients.
+    pub fn with_write_listener(
+        mut self,
+        listener: impl Fn(&StateEnvelope) + Send + 'static,
+    ) -> Self {
+        if let Ok(session) = self.session.get_mut() {
+            session.on_write = Some(Box::new(listener));
+        }
+        self
+    }
+
+    /// Internal device notifications must not evict client IDs from the replay cache.
+    pub fn observe(&self) -> Option<StateEnvelope> {
+        let _permit = self.gate.enter_background()?;
+        let mut session = self.session.lock().ok()?;
+        self.dispatch(&mut session, &Command::new("state.get"))
+            .ok()?
+            .state
     }
 
     /// Validate before waiting up to two seconds for exclusive adapter access.
@@ -207,7 +240,8 @@ impl<A: DeviceAdapter> CommandService<A> {
             reply.message = "监控采样".into();
             return Ok(reply);
         }
-        if c.r#type != "state.get" {
+        let write = !matches!(c.r#type.as_str(), "state.get" | "state.subscribe");
+        if write {
             reply.value = s.adapter.execute(c)?
         }
         // An observation failure cannot tell us whether a write took effect.
@@ -219,6 +253,9 @@ impl<A: DeviceAdapter> CommandService<A> {
             observed_at: now(),
             devices,
         });
+        if write && let (Some(callback), Some(state)) = (&s.on_write, &reply.state) {
+            callback(state);
+        }
         Ok(reply)
     }
 }

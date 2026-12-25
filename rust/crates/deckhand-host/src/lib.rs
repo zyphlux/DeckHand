@@ -1,6 +1,8 @@
 //! The native host and its per-user, per-session endpoint.
 mod pipe;
+mod push;
 mod runtime;
+mod tray;
 pub use runtime::run;
 
 use std::{

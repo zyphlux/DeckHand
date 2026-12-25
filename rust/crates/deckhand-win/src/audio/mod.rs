@@ -1,7 +1,7 @@
 //! Windows Core Audio. All COM objects stay in the apartment that created them.
 mod policy;
 mod watch;
-pub use watch::{Event, Subscription, watch};
+pub use watch::{Event, Subscription, watch, watch_with_volume};
 
 use deckhand_core::model::{AudioItem, AudioSnapshot};
 use windows::Win32::{

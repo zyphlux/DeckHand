@@ -67,6 +67,7 @@ pub struct WindowsAdapter {
     comms: Option<CommunicationSync>,
     performance: PerformanceSampler,
     playback: Option<Playback>,
+    changed: Arc<dyn Fn() + Send + Sync>,
     status: Arc<Mutex<&'static str>>,
 }
 impl WindowsAdapter {
@@ -75,8 +76,13 @@ impl WindowsAdapter {
             comms,
             performance: PerformanceSampler::default(),
             playback: None,
+            changed: Arc::new(|| {}),
             status: Arc::new(Mutex::new("未建立音频连接")),
         }
+    }
+    pub fn with_notifications(mut self, changed: impl Fn() + Send + Sync + 'static) -> Self {
+        self.changed = Arc::new(changed);
+        self
     }
     fn disconnect(&mut self) {
         if let Some(session) = self.playback.take() {
@@ -187,11 +193,13 @@ impl DeviceAdapter for WindowsAdapter {
                 self.disconnect();
                 let session = Playback::start()?;
                 let status = self.status.clone();
+                let changed = self.changed.clone();
                 let result = session.call(move |audio| {
                     audio.connect(&id, move |s| {
                         if let Ok(mut current) = status.lock() {
                             *current = s;
                         }
+                        changed();
                     })
                 });
                 if let Err(e) = result {

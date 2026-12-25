@@ -166,7 +166,7 @@ impl Engine {
         Ok(())
     }
 
-    fn run(mut self, rx: Receiver<Message>, mut startup: Option<Sender<()>>) {
+    fn run(mut self, rx: Receiver<Message>, mut startup: Option<Sender<()>>, changed: impl Fn()) {
         let mut timer = Debounce::default();
         for flow in FLOWS {
             timer.queue(flow, Instant::now());
@@ -174,10 +174,14 @@ impl Engine {
         loop {
             let now = Instant::now();
             if let Some(pending) = timer.due(now) {
+                let previous = self.error.clone();
                 for flow in FLOWS {
                     if pending[flow as usize] {
                         self.align(flow, |role| audio::default_id(flow, role));
                     }
+                }
+                if previous != self.error {
+                    changed();
                 }
                 if let Some(done) = startup.take() {
                     let _ = done.send(());
@@ -218,14 +222,21 @@ pub struct CommunicationSync {
 impl CommunicationSync {
     /// Load settings and schedule startup alignment for enabled flows.
     pub fn new(dir: &Path) -> Result<Self, Error> {
-        Self::start(dir, audio::set_communications, None)
+        Self::with_notifications(dir, || {})
+    }
+
+    pub fn with_notifications(
+        dir: &Path,
+        changed: impl Fn() + Send + 'static,
+    ) -> Result<Self, Error> {
+        Self::start(dir, audio::set_communications, None, changed)
     }
 
     /// Exercise startup and notification registration with a blocked writer.
     /// A race that would require alignment is reported in the snapshot.
     pub fn read_only(dir: &Path) -> Result<Self, Error> {
         let (done, rx) = mpsc::channel();
-        let sync = Self::start(dir, |_| Err(audio::Error::ReadOnly), Some(done))?;
+        let sync = Self::start(dir, |_| Err(audio::Error::ReadOnly), Some(done), || {})?;
         rx.recv_timeout(Duration::from_secs(5))
             .map_err(|_| Error::Stopped)?;
         Ok(sync)
@@ -235,6 +246,7 @@ impl CommunicationSync {
         dir: &Path,
         write: fn(&str) -> Result<(), audio::Error>,
         startup: Option<Sender<()>>,
+        changed: impl Fn() + Send + 'static,
     ) -> Result<Self, Error> {
         let (tx, rx) = mpsc::channel();
         let events = tx.clone();
@@ -255,7 +267,7 @@ impl CommunicationSync {
         })
         .ok();
         let worker = thread::Builder::new()
-            .spawn(move || engine.run(rx, startup))
+            .spawn(move || engine.run(rx, startup, changed))
             .map_err(Error::Spawn)?;
         Ok(Self {
             tx,

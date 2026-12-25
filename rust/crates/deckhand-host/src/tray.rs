@@ -1,0 +1,268 @@
+use crate::{push::Hub, runtime::log, wide};
+use std::{
+    env, io,
+    os::windows::io::{AsRawHandle, OwnedHandle},
+    path::{Path, PathBuf},
+    process::Command,
+    ptr::{null, null_mut},
+    sync::{
+        Arc,
+        atomic::{AtomicPtr, Ordering},
+    },
+};
+use windows_sys::Win32::{
+    Foundation::*,
+    System::{LibraryLoader::GetModuleHandleW, Threading::*},
+    UI::{Shell::*, WindowsAndMessaging::*},
+};
+
+const CLICK: u32 = WM_APP + 1;
+const DISPLAY: u32 = WM_APP + 2;
+const RECREATE: u32 = WM_APP + 3;
+
+#[derive(Debug, PartialEq)]
+enum Action {
+    Open(&'static str),
+    Exit,
+}
+fn action(id: i32) -> Option<Action> {
+    match id {
+        1 => Some(Action::Open("main")),
+        2 => Some(Action::Open("studio")),
+        3 => Some(Action::Exit),
+        _ => None,
+    }
+}
+fn resolve(host: &Path, fallback: Option<PathBuf>) -> Option<PathBuf> {
+    let sibling = host.with_file_name("deckhand-app.exe");
+    if sibling.is_file() {
+        Some(sibling)
+    } else {
+        fallback
+            .filter(|p| p.is_file())
+            .and_then(|p| p.canonicalize().ok())
+    }
+}
+fn launch(dir: &Path, window: &str) {
+    let app = env::current_exe()
+        .ok()
+        .and_then(|host| resolve(&host, env::var_os("DECKHAND_APP_EXE").map(Into::into)));
+    if let Some(app) = app {
+        if let Err(e) = Command::new(app).args(["--window", window]).spawn() {
+            let _ = log(dir, &format!("启动界面失败：{e}"));
+        }
+    } else {
+        let _ = log(dir, "找不到 deckhand-app.exe");
+    }
+}
+fn menu(hwnd: HWND) -> Option<Action> {
+    unsafe {
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return None;
+        }
+        for (id, label) in [
+            (1, "打开控制面"),
+            (2, "打开工作室"),
+            (0, ""),
+            (3, "退出应用与后台"),
+        ] {
+            AppendMenuW(
+                menu,
+                if id == 0 { MF_SEPARATOR } else { MF_STRING },
+                id,
+                wide(label).as_ptr(),
+            );
+        }
+        let mut pos = POINT::default();
+        GetCursorPos(&mut pos);
+        SetForegroundWindow(hwnd);
+        let choice = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
+            pos.x,
+            pos.y,
+            0,
+            hwnd,
+            null(),
+        );
+        PostMessageW(hwnd, WM_NULL, 0, 0);
+        DestroyMenu(menu);
+        action(choice)
+    }
+}
+
+// Message-only windows miss broadcasts. A hidden top-level peer forwards them
+// into the same queue, including synchronous sends during the menu's modal loop.
+thread_local! {static TASKBAR:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};}
+unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        if msg == WM_DISPLAYCHANGE || (msg != 0 && TASKBAR.get() == msg) {
+            PostMessageW(
+                hwnd,
+                if msg == WM_DISPLAYCHANGE {
+                    DISPLAY
+                } else {
+                    RECREATE
+                },
+                0,
+                0,
+            );
+            return 0;
+        }
+        DefWindowProcW(hwnd, msg, w, l)
+    }
+}
+// TrackPopupMenu has its own message pump and cannot wait on the pipe stop event.
+#[derive(Default)]
+pub struct MenuOwner(AtomicPtr<std::ffi::c_void>);
+impl MenuOwner {
+    pub fn cancel(&self) {
+        let owner = self.0.load(Ordering::Acquire);
+        if !owner.is_null() {
+            unsafe {
+                PostMessageW(owner, WM_CANCELMODE, 0, 0);
+            }
+        }
+    }
+}
+
+pub fn run(
+    stop: &OwnedHandle,
+    hub: Arc<Hub>,
+    dir: &Path,
+    enabled: bool,
+    owner: &MenuOwner,
+) -> io::Result<()> {
+    unsafe {
+        let name = wide("DeckHand.Host.Events");
+        let instance = GetModuleHandleW(null());
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(proc),
+            hInstance: instance,
+            lpszClassName: name.as_ptr(),
+            ..Default::default()
+        };
+        if RegisterClassW(&class) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        TASKBAR.set(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
+        let create = |parent| {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                name.as_ptr(),
+                null(),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                parent,
+                null_mut(),
+                instance,
+                null(),
+            )
+        };
+        let receiver = create(null_mut());
+        let hwnd = create(HWND_MESSAGE);
+        if receiver.is_null() || hwnd.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        owner.0.store(receiver, Ordering::Release);
+        let mut icon = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: hwnd,
+            uID: 1,
+            uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+            uCallbackMessage: CLICK,
+            ..Default::default()
+        };
+        let tip = wide("DeckHand");
+        icon.szTip[..tip.len()].copy_from_slice(&tip);
+        if enabled {
+            // Single-image ICO: skip ICONDIR and its one directory entry.
+            let data = &include_bytes!("deckhand.ico")[22..];
+            icon.hIcon = CreateIconFromResourceEx(
+                data.as_ptr(),
+                data.len() as u32,
+                1,
+                0x30000,
+                0,
+                0,
+                LR_DEFAULTCOLOR,
+            );
+            if icon.hIcon.is_null() || Shell_NotifyIconW(NIM_ADD, &icon) == 0 {
+                let _ = log(dir, "无法添加托盘图标");
+            }
+        }
+        let handle = stop.as_raw_handle();
+        while MsgWaitForMultipleObjects(1, &handle, 0, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1 {
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                match msg.message {
+                    DISPLAY => hub.changed(),
+                    RECREATE if enabled => {
+                        Shell_NotifyIconW(NIM_ADD, &icon);
+                    }
+                    CLICK if enabled && msg.hwnd == hwnd => {
+                        let choice = match msg.lParam as u32 {
+                            WM_LBUTTONUP => Some(Action::Open("flyout")),
+                            WM_RBUTTONUP if WaitForSingleObject(handle, 0) == WAIT_TIMEOUT => {
+                                menu(receiver)
+                            }
+                            _ => None,
+                        };
+                        match choice {
+                            Some(Action::Open(window)) => launch(dir, window),
+                            Some(Action::Exit) => {
+                                SetEvent(handle);
+                            }
+                            None => {}
+                        }
+                    }
+                    _ => {
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
+            }
+        }
+        if enabled {
+            Shell_NotifyIconW(NIM_DELETE, &icon);
+            DestroyIcon(icon.hIcon);
+        }
+        owner.0.store(null_mut(), Ordering::Release);
+        DestroyWindow(hwnd);
+        DestroyWindow(receiver);
+        UnregisterClassW(name.as_ptr(), instance);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn menu_actions() {
+        assert_eq!(action(0), None);
+        assert_eq!(action(1), Some(Action::Open("main")));
+        assert_eq!(action(2), Some(Action::Open("studio")));
+        assert_eq!(action(3), Some(Action::Exit));
+        assert_eq!(action(4), None);
+    }
+    #[test]
+    fn app_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = temp.path().join("host.exe");
+        let other = temp.path().join("custom.exe");
+        let app = temp.path().join("deckhand-app.exe");
+        assert_eq!(resolve(&host, Some(other.clone())), None);
+        std::fs::write(&other, []).unwrap();
+        assert_eq!(
+            resolve(&host, Some(other.clone())),
+            Some(other.canonicalize().unwrap())
+        );
+        std::fs::write(&app, []).unwrap();
+        assert_eq!(resolve(&host, Some(other)), Some(app));
+    }
+}
