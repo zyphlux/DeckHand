@@ -1,6 +1,6 @@
 # M1 本地协议
 
-实现：src/DeskControl.Host/PipeProtocol.cs；数据模型：Domain/Models.cs。
+实现：src/DeckHand.Host/PipeProtocol.cs；数据模型：Domain/Models.cs。
 
 传输：当前用户权限的 Named Pipe，名称包含用户 SID 的 SHA-256 前缀和 Windows 会话 ID。每次连接一个请求/一个响应；不开放 TCP 端口。长度帧为 4 字节 little-endian int32 + UTF-8 JSON，最大 1 MiB。
 

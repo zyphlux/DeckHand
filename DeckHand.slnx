@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DeckHand.Application/DeckHand.Application.csproj" />
+    <Project Path="src/DeckHand.Desktop/DeckHand.Desktop.csproj" />
+    <Project Path="src/DeckHand.Domain/DeckHand.Domain.csproj" />
+    <Project Path="src/DeckHand.Host/DeckHand.Host.csproj" />
+    <Project Path="src/DeckHand.Windows/DeckHand.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DisplayChecks/DisplayChecks.csproj" />
+    <Project Path="tests/FoundationChecks/FoundationChecks.csproj" />
+  </Folder>
+</Solution>

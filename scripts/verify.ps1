@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$app = Join-Path $root 'artifacts/deck-preview/DeskControl.Desktop.exe'
+$app = Join-Path $root 'artifacts/deck-preview/DeckHand.exe'
 $output = Join-Path $root 'artifacts'
 New-Item -ItemType Directory -Force $output | Out-Null
 $reportPath = Join-Path $output 'm0-diagnostics.json'

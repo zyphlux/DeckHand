@@ -1,8 +1,10 @@
-# Windows 副屏与手机控制中心
+# DeckHand
+
+Windows 副屏与手机控制中心。
 
 **最新：控制面 + 工作室。** 副屏主窗口只放自定义 Deck；设备管理在工作室。托盘可快速调音量和亮度。关闭旧窗口，运行 start.cmd（artifacts/deck-preview）。详见 [控制面与工作室](docs/12-control-surface.md)。此前的 [可编辑 Deck](docs/11-editable-deck.md)、[UI 设计](docs/10-ui-redesign.md)保留为历史交付记录。[M2 未完成项](docs/08-m2-progress.md)仍需继续完成。
 
-设计基线 v0.1 · 2026-09-13 · 工作名称：Desk Control
+设计基线 v0.1 · 2026-09-13。项目原工作名称为 Desk Control，2026-12-25 更名为 DeckHand；配置目录随之改为 `%LocalAppData%/DeckHand`，首次启动时自动从旧的 `DeskControl` 目录复制配置，旧目录保留作备份。
 
 本项目将电脑音频、多显示器亮度、快捷操作、手机蓝牙音频、性能监控与场景自动化集中到一个 Windows 应用，提供副屏界面和局域网手机 App。
 

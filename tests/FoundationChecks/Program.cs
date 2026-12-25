@@ -1,4 +1,4 @@
-using DeskControl;
+using DeckHand;
 using System.Buffers.Binary;
 
 int checks=0;
@@ -31,12 +31,12 @@ using(var stream=new MemoryStream())
  var header=new byte[4]; BinaryPrimitives.WriteInt32LittleEndian(header,PipeProtocol.MaximumBytes+1); stream.Write(header);stream.Position=0;
  try { await PipeProtocol.Read<Command>(stream,CancellationToken.None); throw new Exception("Oversize accepted"); } catch(InvalidDataException) { checks++; }
 }
-string pipe="DeskControl.Test."+Id(); using var stop=new CancellationTokenSource();
+string pipe="DeckHand.Test."+Id(); using var stop=new CancellationTokenSource();
 var server=PipeProtocol.Serve(pipe,service.Handle,stop.Token);
 var remote=await PipeProtocol.Call(pipe,new(Id(),"display.sdrWhiteLevel.set","demo-display",25));
 Check(remote.Success && remote.State!.Devices.Displays[0].Color.SdrWhiteNits==180,"Pipe command/state roundtrip failed");
 stop.Cancel();await server;
-string directory=Path.Combine(Path.GetTempPath(),"DeskControlTests",Id());
+string directory=Path.Combine(Path.GetTempPath(),"DeckHandTests",Id());
 try
 {
  var store=new ConfigurationStore(directory); var settings=new WindowSettings(Width:480,Height:800,Page:2);
@@ -49,7 +49,7 @@ finally { if(Directory.Exists(directory))Directory.Delete(directory,true); }
 Console.WriteLine($"PASS: {checks} foundation checks (deduplication, validation, state, IPC, configuration). Simulated devices only.");
 int m2=0;
 void M2(bool value,string message){m2++;if(!value)throw new Exception(message);}
-string workflows=Path.Combine(Path.GetTempPath(),"DeskControlTests",Id());
+string workflows=Path.Combine(Path.GetTempPath(),"DeckHandTests",Id());
 try
 {
  using var simulated=new SimulatedAdapter();int launches=0;
@@ -84,7 +84,7 @@ Console.WriteLine($"PASS: {m2} M2 workflow/mute/shortcut checks. No software lau
 
 int m3=0;
 void M3(bool value,string message){m3++;if(!value)throw new Exception(message);}
-string windows=Path.Combine(Path.GetTempPath(),"DeskControlTests",Id());
+string windows=Path.Combine(Path.GetTempPath(),"DeckHandTests",Id());
 try
 {
  var main=new ConfigurationStore(windows);
@@ -147,7 +147,7 @@ try{DeckStore.UpdateWidget(profile,homePage.Id,widget with {X=2});throw new Exce
 RejectDeck(profile with {Columns=2});RejectDeck(profile with {HomePageId=Id()});
 RejectDeck(profile with {Pages=profile.Pages.Select(p=>p with {Position=0}).ToList()});
 try{DeckStore.UpdateWidget(profile,homePage.Id,widget with {X=int.MaxValue,Width=int.MaxValue});throw new Exception("Overflow bounds accepted");}catch(InvalidDataException){deckChecks++;}
-string deckDirectory=Path.Combine(Path.GetTempPath(),"DeskControlTests",Id());
+string deckDirectory=Path.Combine(Path.GetTempPath(),"DeckHandTests",Id());
 try
 {
  var disk=new DeckStore(deckDirectory);var custom=moved with {HomePageId=moved.Pages[0].Id};disk.Save(custom);
@@ -161,3 +161,21 @@ try
 finally{if(Directory.Exists(deckDirectory))Directory.Delete(deckDirectory,true);}
 Console.WriteLine($"PASS: {deckChecks} deck layout, ordering, bounds, overlap and persistence checks.");
 
+int migrationChecks=0;
+void Migrated(bool condition,string message){migrationChecks++;if(!condition)throw new Exception(message);}
+string migrationRoot=Path.Combine(Path.GetTempPath(),"DeckHandTests",Id());
+try
+{
+ string legacy=Path.Combine(migrationRoot,"DeskControl"),target=Path.Combine(migrationRoot,"DeckHand");
+ Migrated(HostRuntime.MigrateLegacyData(target)==target && !Directory.Exists(target),"Created a folder without legacy data");
+ Directory.CreateDirectory(legacy);File.WriteAllText(Path.Combine(legacy,"deck.json"),"{\"v\":1}");File.WriteAllText(Path.Combine(legacy,"host.log"),"log");
+ HostRuntime.MigrateLegacyData(target);
+ Migrated(File.ReadAllText(Path.Combine(target,"deck.json"))=="{\"v\":1}","Settings not copied");
+ Migrated(!File.Exists(Path.Combine(target,"host.log")),"Log copied");
+ Migrated(File.Exists(Path.Combine(legacy,"deck.json")),"Legacy settings removed");
+ File.WriteAllText(Path.Combine(target,"deck.json"),"{\"v\":2}");HostRuntime.MigrateLegacyData(target);
+ Migrated(File.ReadAllText(Path.Combine(target,"deck.json"))=="{\"v\":2}","Existing settings overwritten");
+ Migrated(Directory.GetDirectories(migrationRoot).Length==2,"Staging folder left behind");
+}
+finally{if(Directory.Exists(migrationRoot))Directory.Delete(migrationRoot,true);}
+Console.WriteLine($"PASS: {migrationChecks} legacy Desk Control settings migration checks.");

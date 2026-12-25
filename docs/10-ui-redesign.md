@@ -29,7 +29,7 @@
 ## 启动与兼容
 
 1. 在截图中的旧版点击“退出主机”，释放旧主机及蓝牙连接。
-2. 双击根目录 start.cmd，运行 artifacts/ui-preview/DeskControl.Desktop.exe。
+2. 双击根目录 start.cmd，运行 artifacts/ui-preview/DeckHand.Desktop.exe。
 3. 新版右上角“•••”包含独立窗口、窗口放置与退出功能。
 
 新版主机使用 M3 管道前缀，避免连接到没有蓝牙设备关联字段的旧主机。沿用用户原有窗口/工作流配置，不清空用户设置。

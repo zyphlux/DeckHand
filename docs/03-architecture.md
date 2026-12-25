@@ -119,13 +119,13 @@ Host 是唯一权威状态源。流程：接收命令 → 身份/权限/参数�
 ## 7. 工程目录建议
 
 ```text
-src/DeskControl.Domain             资源、动作、场景模型
-src/DeskControl.Application        用例、执行器、状态服务
-src/DeskControl.Windows            COM / WinRT / Win32 适配器
-src/DeskControl.Host               生命周期、托盘、IPC、网关
-src/DeskControl.Desktop            WPF 界面和窗口管理
-src/DeskControl.DisplayWorker      显示器阻塞调用隔离
-src/DeskControl.SensorWorker       可选硬件传感器
+src/DeckHand.Domain             资源、动作、场景模型
+src/DeckHand.Application        用例、执行器、状态服务
+src/DeckHand.Windows            COM / WinRT / Win32 适配器
+src/DeckHand.Host               生命周期、托盘、IPC、网关
+src/DeckHand.Desktop            WPF 界面和窗口管理
+src/DeckHand.DisplayWorker      显示器阻塞调用隔离
+src/DeckHand.SensorWorker       可选硬件传感器
 apps/mobile                       Flutter App
 contracts                         JSON Schema 与协议样例
 tests                             单元、协议、集成测试
