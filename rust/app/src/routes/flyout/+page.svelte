@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { DeckPage } from "$lib/api/types";
   import { columnsOf, orderedPages } from "$lib/deck/rules";
+  import { t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import PanelHeader from "$lib/components/PanelHeader.svelte";
   import DeckGrid from "$lib/components/DeckGrid.svelte";
@@ -56,10 +57,10 @@
 </script>
 
 <svelte:head>
-  <title>DeckHand · 快速面板</title>
+  <title>{t("header.flyoutTitle")}</title>
 </svelte:head>
 
-<section class="flyout-stage" aria-label="托盘快速面板">
+<section class="flyout-stage" aria-label={t("header.flyoutAria")}>
   <div class="flyout-shell">
     <PanelHeader
       {pages}
@@ -73,7 +74,7 @@
 
     <main class="flyout-body">
       {#if appStore.loading && !appStore.devices}
-        <div class="flyout-empty">正在连接…</div>
+        <div class="flyout-empty">{t("deck.connectingShort")}</div>
       {:else if currentPage && appStore.devices}
         <DeckGrid
           page={currentPage}

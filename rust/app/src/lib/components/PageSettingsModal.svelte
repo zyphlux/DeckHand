@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { DeckPage } from "$lib/api/types";
   import { MAX_COLUMNS, MIN_COLUMNS } from "$lib/deck/rules";
+  import { t } from "$lib/i18n/index.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -56,7 +57,7 @@
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      errorText = "页面名称不能为空。";
+      errorText = t("pageSettings.pageNameRequired");
       return;
     }
     const err = onApply({
@@ -84,17 +85,17 @@
   <button
     type="button"
     class="modal-dismiss"
-    aria-label="关闭页面设置"
+    aria-label={t("pageSettings.closeAria")}
     onclick={onClose}
   ></button>
 
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="page-settings-title">
     <div class="modal__head">
-      <h2 id="page-settings-title" class="modal__title">页面设置</h2>
+      <h2 id="page-settings-title" class="modal__title">{t("pageSettings.title")}</h2>
       <button
         type="button"
         class="icon-close"
-        aria-label="关闭"
+        aria-label={t("common.close")}
         onclick={onClose}
       >
         <Icon name="close" size="sm" />
@@ -103,13 +104,15 @@
 
     <form class="modal__form" onsubmit={handleSubmit}>
       <label class="field">
-        <span class="field__label">当前页名称</span>
+        <span class="field__label">{t("pageSettings.pageName")}</span>
         <input class="input" type="text" maxlength="40" bind:value={name} />
       </label>
 
       <div class="field">
-        <span class="field__label">网格列数（{MIN_COLUMNS}–{MAX_COLUMNS}）</span>
-        <div class="col-picker" role="radiogroup" aria-label="网格列数">
+        <span class="field__label">
+          {t("pageSettings.columnsLabel", { min: MIN_COLUMNS, max: MAX_COLUMNS })}
+        </span>
+        <div class="col-picker" role="radiogroup" aria-label={t("pageSettings.columnsAria")}>
           {#each COL_CHOICES as n (n)}
             <button
               type="button"
@@ -122,7 +125,7 @@
             </button>
           {/each}
         </div>
-        <span class="hint">缩小列数前，请确保右侧没有超出边界的控件。</span>
+        <span class="hint">{t("pageSettings.columnsHint")}</span>
       </div>
 
       <button
@@ -132,7 +135,7 @@
         aria-checked={setAsHome}
         onclick={() => (setAsHome = !setAsHome)}
       >
-        <span>设为启动主页</span>
+        <span>{t("pageSettings.setAsHome")}</span>
         <span class="switch" data-checked={setAsHome} aria-hidden="true"></span>
       </button>
 
@@ -141,10 +144,10 @@
       {/if}
 
       <div class="modal__actions">
-        <button type="submit" class="btn btn--primary">应用</button>
+        <button type="submit" class="btn btn--primary">{t("common.apply")}</button>
         {#if canDelete}
           <button type="button" class="btn btn--danger" onclick={onDelete}>
-            删除当前页
+            {t("pageSettings.deletePage")}
           </button>
         {/if}
       </div>
@@ -152,10 +155,10 @@
 
     <div class="page-manager">
       <div class="page-manager__head">
-        <span class="field__label">全部页面顺序</span>
+        <span class="field__label">{t("pageSettings.allPagesOrder")}</span>
         <button type="button" class="add-page-btn" onclick={onAddPage}>
           <Icon name="plus" size="xs" />
-          <span>新建页面</span>
+          <span>{t("pageSettings.newPage")}</span>
         </button>
       </div>
 
@@ -169,7 +172,7 @@
             >
               <span class="page-row__name">{p.Name}</span>
               {#if p.Id === homePageId}
-                <span class="home-badge">主页</span>
+                <span class="home-badge">{t("pageSettings.homeBadge")}</span>
               {/if}
             </button>
 
@@ -177,8 +180,8 @@
               <button
                 type="button"
                 class="mini-btn"
-                title="前移"
-                aria-label="前移 {p.Name}"
+                title={t("pageSettings.moveEarlier")}
+                aria-label={t("pageSettings.moveEarlierNamed", { name: p.Name })}
                 disabled={idx === 0}
                 onclick={() => onReorderPage(p.Id, -1)}
               >
@@ -187,8 +190,8 @@
               <button
                 type="button"
                 class="mini-btn"
-                title="后移"
-                aria-label="后移 {p.Name}"
+                title={t("pageSettings.moveLater")}
+                aria-label={t("pageSettings.moveLaterNamed", { name: p.Name })}
                 disabled={idx === pages.length - 1}
                 onclick={() => onReorderPage(p.Id, 1)}
               >

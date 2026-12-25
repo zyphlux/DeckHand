@@ -1,5 +1,6 @@
 <script lang="ts">
   import { appStore } from "$lib/state/app.svelte";
+  import { t, type MessageKey } from "$lib/i18n/index.svelte";
   import BrandMark from "$lib/icons/BrandMark.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import AudioSection from "$lib/components/studio/AudioSection.svelte";
@@ -13,53 +14,53 @@
 
   interface SectionInfo {
     key: SectionKey;
-    title: string;
-    shortTitle: string;
-    desc: string;
+    titleKey: MessageKey;
+    shortTitleKey: MessageKey;
+    descKey: MessageKey;
     icon: string;
   }
 
   const SECTIONS: readonly SectionInfo[] = [
     {
       key: "audio",
-      title: "音频",
-      shortTitle: "音频",
-      desc: "管理默认输入输出设备、主音量与通信设备跟随。",
+      titleKey: "studio.sections.audio.title",
+      shortTitleKey: "studio.sections.audio.shortTitle",
+      descKey: "studio.sections.audio.desc",
       icon: "output-volume",
     },
     {
       key: "displays",
-      title: "显示器",
-      shortTitle: "显示器",
-      desc: "独立调整每块屏幕的 DDC/CI 硬件亮度与 HDR 下 SDR 内容亮度。",
+      titleKey: "studio.sections.displays.title",
+      shortTitleKey: "studio.sections.displays.shortTitle",
+      descKey: "studio.sections.displays.desc",
       icon: "display-sdr",
     },
     {
       key: "actions",
-      title: "快捷操作",
-      shortTitle: "操作",
-      desc: "把常用程序、文件与快捷键保存并固定到控制面。",
+      titleKey: "studio.sections.actions.title",
+      shortTitleKey: "studio.sections.actions.shortTitle",
+      descKey: "studio.sections.actions.desc",
       icon: "action",
     },
     {
       key: "phones",
-      title: "手机与设备",
-      shortTitle: "设备",
-      desc: "通过蓝牙音频接收手机声音，管理已配对设备连接。",
+      titleKey: "studio.sections.phones.title",
+      shortTitleKey: "studio.sections.phones.shortTitle",
+      descKey: "studio.sections.phones.desc",
       icon: "phone",
     },
     {
       key: "performance",
-      title: "性能",
-      shortTitle: "性能",
-      desc: "查看处理器、内存与活动网络接口的实时运行状态。",
+      titleKey: "studio.sections.performance.title",
+      shortTitleKey: "studio.sections.performance.shortTitle",
+      descKey: "studio.sections.performance.desc",
       icon: "performance",
     },
     {
       key: "scenes",
-      title: "场景",
-      shortTitle: "场景",
-      desc: "一键保存并切换整套音频、显示器与快捷操作配置。",
+      titleKey: "studio.sections.scenes.title",
+      shortTitleKey: "studio.sections.scenes.shortTitle",
+      descKey: "studio.sections.scenes.desc",
       icon: "scene",
     },
   ] as const;
@@ -91,27 +92,27 @@
     await appStore.refreshState();
     refreshing = false;
     if (!appStore.hostError) {
-      appStore.showToast("已刷新主机状态");
+      appStore.showToast(t("studio.refreshed"));
     }
   }
 </script>
 
 <svelte:head>
-  <title>DeckHand · {currentSection.title}</title>
+  <title>DeckHand · {t(currentSection.titleKey)}</title>
 </svelte:head>
 
-<section class="studio-shell" aria-label="工作室">
+<section class="studio-shell" aria-label={t("studio.title")}>
   <aside class="studio-sidebar">
     <div>
       <div class="studio-brand">
         <BrandMark size={26} />
         <div>
           <div class="studio-brand__name">DeckHand</div>
-          <div class="studio-brand__sub">工作室</div>
+          <div class="studio-brand__sub">{t("studio.title")}</div>
         </div>
       </div>
 
-      <nav class="studio-nav" aria-label="工作室分类">
+      <nav class="studio-nav" aria-label={t("studio.navAria")}>
         {#each sectionItems as { sec, active } (sec.key)}
           <button
             type="button"
@@ -122,7 +123,7 @@
             <span class="nav-item__icon">
               <Icon name={sec.icon} />
             </span>
-            <span>{sec.title}</span>
+            <span>{t(sec.titleKey)}</span>
           </button>
         {/each}
       </nav>
@@ -142,21 +143,54 @@
             aria-hidden="true"
           ></span>
           <span>
-            {appStore.loading ? "正在连接" : appStore.connected ? "主机在线" : "主机离线"}
+            {appStore.loading
+              ? t("studio.connecting")
+              : appStore.connected
+                ? t("studio.hostOnline")
+                : t("studio.hostOffline")}
           </span>
         </div>
-        <div class="host-status-time tabular">更新于 {appStore.observedText}</div>
+        <div class="host-status-time tabular">
+          {t("studio.updatedAt", { time: appStore.observedText })}
+        </div>
+      </div>
+
+      <div class="lang-switch" role="group" aria-label={t("header.language")}>
+        <button
+          type="button"
+          class={["lang-switch__btn", { "is-active": appStore.languagePref === "zh-CN" }]}
+          aria-pressed={appStore.languagePref === "zh-CN"}
+          onclick={() => void appStore.setLanguage("zh-CN")}
+        >
+          中文
+        </button>
+        <button
+          type="button"
+          class={["lang-switch__btn", { "is-active": appStore.languagePref === "en" }]}
+          aria-pressed={appStore.languagePref === "en"}
+          onclick={() => void appStore.setLanguage("en")}
+        >
+          English
+        </button>
+        <button
+          type="button"
+          class={["lang-switch__btn", { "is-active": appStore.languagePref === null }]}
+          aria-pressed={appStore.languagePref === null}
+          onclick={() => void appStore.setLanguage(null)}
+        >
+          {t("header.languageSystem")}
+        </button>
       </div>
 
       <button type="button" class="btn" onclick={() => appStore.toggleTheme()}>
         <Icon name={appStore.theme === "dark" ? "sun" : "moon"} size="sm" />
-        <span>{appStore.theme === "dark" ? "浅色主题" : "深色主题"}</span>
+        <span>{appStore.theme === "dark" ? t("studio.lightTheme") : t("studio.darkTheme")}</span>
       </button>
     </div>
   </aside>
 
   <div class="studio-main">
-    <nav class="studio-compact-nav" aria-label="工作室分类">
+    <nav class="studio-compact-nav" aria-label={t("studio.navAria")}>
       {#each sectionItems as { sec, active } (sec.key)}
         <button
           type="button"
@@ -171,7 +205,7 @@
           aria-current={active ? "page" : undefined}
           onclick={() => (activeSection = sec.key)}
         >
-          {sec.shortTitle}
+          {t(sec.shortTitleKey)}
         </button>
       {/each}
     </nav>
@@ -179,8 +213,8 @@
     <div class="studio-content">
       <header class="studio-header">
         <div>
-          <h1 class="studio-header__title">{currentSection.title}</h1>
-          <p class="studio-header__desc">{currentSection.desc}</p>
+          <h1 class="studio-header__title">{t(currentSection.titleKey)}</h1>
+          <p class="studio-header__desc">{t(currentSection.descKey)}</p>
         </div>
 
         <div class="studio-header__actions">
@@ -191,14 +225,14 @@
             onclick={() => void handleRefresh()}
           >
             <Icon name="refresh" size="sm" />
-            <span>{refreshing ? "刷新中…" : "刷新"}</span>
+            <span>{refreshing ? t("common.refreshing") : t("common.refresh")}</span>
           </button>
 
           <a
             href="/flyout"
             class="btn btn--ghost btn--icon"
-            title="托盘快速控制"
-            aria-label="托盘快速控制"
+            title={t("studio.flyoutTooltip")}
+            aria-label={t("studio.flyoutTooltip")}
           >
             <Icon name="flyout" />
           </a>
@@ -206,8 +240,8 @@
           <button
             type="button"
             class="btn btn--ghost btn--icon studio-header-theme"
-            title="切换深浅主题"
-            aria-label="切换深浅主题"
+            title={t("studio.toggleThemeTooltip")}
+            aria-label={t("studio.toggleThemeTooltip")}
             onclick={() => appStore.toggleTheme()}
           >
             <Icon name={appStore.theme === "dark" ? "sun" : "moon"} />
@@ -215,7 +249,7 @@
 
           <a href="/" class="btn btn--primary">
             <Icon name="scene" size="sm" />
-            <span>控制面</span>
+            <span>{t("studio.controlSurface")}</span>
           </a>
         </div>
       </header>
@@ -230,7 +264,7 @@
       {#if activeSection === "performance"}
         <PerformanceSection />
       {:else if !appStore.devices}
-        <div class="loading-box">正在读取主机设备状态…</div>
+        <div class="loading-box">{t("studio.loadingDevices")}</div>
       {:else if activeSection === "audio"}
         <AudioSection devices={appStore.devices} />
       {:else if activeSection === "displays"}
@@ -366,6 +400,44 @@
     font-size: var(--type-micro);
     color: var(--text-muted);
     padding-left: 14px;
+  }
+
+  .lang-switch {
+    display: flex;
+    align-items: stretch;
+    gap: 3px;
+    padding: 2px;
+    border-radius: var(--radius-control);
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .lang-switch__btn {
+    flex: 1 1 0%;
+    min-width: 0;
+    height: 28px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition:
+      background-color var(--dur-snap) var(--ease-snap),
+      color var(--dur-snap) var(--ease-snap);
+  }
+
+  .lang-switch__btn:hover:not(.is-active) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .lang-switch__btn.is-active {
+    background: var(--accent-solid);
+    color: var(--accent-on-solid);
+    font-weight: 600;
   }
 
   .studio-main {

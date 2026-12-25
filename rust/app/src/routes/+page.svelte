@@ -7,6 +7,7 @@
     compactRepackPage,
     defaultSizeForKind,
     findSpace,
+    getKindLabel,
     getKindMeta,
     newUuid,
     orderedPages,
@@ -14,6 +15,7 @@
     updateWidget,
     validateDeck,
   } from "$lib/deck/rules";
+  import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import PanelHeader from "$lib/components/PanelHeader.svelte";
   import DeckGrid from "$lib/components/DeckGrid.svelte";
@@ -106,7 +108,7 @@
     if (appStore.deck && !appStore.deck.Pages.some((p) => p.Id === appStore.activePageId)) {
       appStore.activePageId = appStore.deck.HomePageId;
     }
-    appStore.showToast("已取消未保存的修改");
+    appStore.showToast(t("deck.editCanceled"));
   }
 
   async function saveEditMode(): Promise<void> {
@@ -124,9 +126,12 @@
       selectedWidgetId = null;
       sheetOpen = false;
       pageSettingsOpen = false;
-      appStore.showToast("布局已保存");
+      appStore.showToast(t("deck.saved"));
     } catch (e) {
-      appStore.showToast(e instanceof Error ? e.message : "保存布局失败", true);
+      appStore.showToast(
+        e instanceof Error ? hostError(null, e.message) : t("deck.saveFailed"),
+        true
+      );
     } finally {
       saving = false;
     }
@@ -151,10 +156,10 @@
   }
 
   function handleUpdateWidget(nextWidget: DeckWidget): string | null {
-    if (!draft || !currentPage) return "未处于编辑模式";
+    if (!draft || !currentPage) return t("deck.notEditing");
     const res = updateWidget(draft, currentPage.Id, nextWidget);
     if (res.error || !res.profile) {
-      return res.error ?? "控件位置无效";
+      return res.error ?? t("deck.invalidPosition");
     }
     draft = res.profile;
     selectedWidgetId = nextWidget.Id;
@@ -165,14 +170,14 @@
     if (!draft || !currentPage) return;
     const res = removeWidget(draft, currentPage.Id, widgetId);
     if (res.error || !res.profile) {
-      appStore.showToast(res.error ?? "无法移除控件", true);
+      appStore.showToast(res.error ?? t("deck.removeFailed"), true);
       return;
     }
     draft = res.profile;
     const updatedPage = draft.Pages.find((p) => p.Id === currentPage.Id);
     selectedWidgetId = updatedPage?.Widgets[0]?.Id ?? null;
     sheetOpen = false;
-    appStore.showToast("已移除控件");
+    appStore.showToast(t("deck.removed"));
   }
 
   function buildDefaultWidget(
@@ -194,7 +199,7 @@
       Width: width,
       Height: height,
       Target: null,
-      Text: kind === "note" ? "简短备忘" : null,
+      Text: kind === "note" ? t("deck.defaultNoteText") : null,
       Accent: meta.accent,
     };
 
@@ -236,7 +241,6 @@
   function addWidgetOfKind(kind: string, dropCol?: number, dropRow?: number): void {
     if (!draft || !currentPage) return;
     const cols = columnsOf(draft, currentPage);
-    const meta = getKindMeta(kind);
     const { width, height } = defaultSizeForKind(kind, cols);
 
     let placement: { X: number; Y: number } | null = null;
@@ -258,19 +262,19 @@
       placement = findSpace(currentPage, cols, width, height);
     }
     if (!placement) {
-      appStore.showToast("当前页没有足够空位，请缩小控件或新建一页。", true);
+      appStore.showToast(t("deck.noSpace"), true);
       return;
     }
 
     const widget = buildDefaultWidget(kind, placement.X, placement.Y, width, height);
     const res = updateWidget(draft, currentPage.Id, widget);
     if (res.error || !res.profile) {
-      appStore.showToast(res.error ?? "添加控件失败", true);
+      appStore.showToast(res.error ?? t("deck.addFailed"), true);
       return;
     }
     draft = res.profile;
     selectedWidgetId = widget.Id;
-    appStore.showToast(`已添加「${meta.label}」`);
+    appStore.showToast(t("deck.added", { name: getKindLabel(kind) }));
   }
 
   function handleCompactRepack(): void {
@@ -278,7 +282,7 @@
     const cols = columnsOf(draft, currentPage);
     const res = compactRepackPage(currentPage, cols);
     if (res.error || !res.page) {
-      appStore.showToast(res.error ?? "无法紧凑排列", true);
+      appStore.showToast(res.error ?? t("deck.compactFailed"), true);
       return;
     }
     const next = cloneProfile(draft);
@@ -291,7 +295,7 @@
       return;
     }
     draft = next;
-    appStore.showToast("已一键紧凑排列，点击「保存」生效");
+    appStore.showToast(t("deck.compacted"));
   }
 
   function handleAddPage(): void {
@@ -300,7 +304,7 @@
       draft.Pages.length > 0 ? Math.max(...draft.Pages.map((p) => p.Position)) + 1 : 0;
     const newPage: DeckPage = {
       Id: newUuid(),
-      Name: `页面 ${draft.Pages.length + 1}`,
+      Name: t("deck.defaultPageName", { n: draft.Pages.length + 1 }),
       Position: nextPos,
       Columns: 4,
       Widgets: [],
@@ -317,7 +321,7 @@
     draft = next;
     appStore.activePageId = newPage.Id;
     selectedWidgetId = null;
-    appStore.showToast("已新建控制页");
+    appStore.showToast(t("deck.pageAdded"));
   }
 
   function handleApplyPageSettings(patch: {
@@ -325,10 +329,10 @@
     columns: number;
     setAsHome: boolean;
   }): string | null {
-    if (!draft || !currentPage) return "未处于编辑模式";
+    if (!draft || !currentPage) return t("deck.notEditing");
     const next = cloneProfile(draft);
     const targetPage = next.Pages.find((p) => p.Id === currentPage.Id);
-    if (!targetPage) return "页面不存在";
+    if (!targetPage) return t("validation.missingPage");
 
     targetPage.Name = patch.name;
     targetPage.Columns = patch.columns;
@@ -340,7 +344,7 @@
     if (err) return err;
 
     draft = next;
-    appStore.showToast("页面设置已更新");
+    appStore.showToast(t("deck.pageUpdated"));
     return null;
   }
 
@@ -388,7 +392,7 @@
     appStore.activePageId = remaining[0].Id;
     selectedWidgetId = remaining[0].Widgets[0]?.Id ?? null;
     pageSettingsOpen = false;
-    appStore.showToast("已删除该页面");
+    appStore.showToast(t("deck.pageDeleted"));
   }
 </script>
 
@@ -396,7 +400,7 @@
   <title>{currentPage ? `DeckHand · ${currentPage.Name}` : "DeckHand"}</title>
 </svelte:head>
 
-<section class={["deck-shell", { "is-editing": editing }]} aria-label="控制面板">
+<section class={["deck-shell", { "is-editing": editing }]} aria-label={t("header.panelAria")}>
   <PanelHeader
     {pages}
     activePageId={currentPage?.Id ?? ""}
@@ -417,7 +421,7 @@
   <div class="deck-workspace">
     <main class="deck-canvas-wrap">
       {#if appStore.loading && !appStore.devices}
-        <div class="loading-box">正在连接 DeckHand 主机…</div>
+        <div class="loading-box">{t("deck.connecting")}</div>
       {:else if currentPage && appStore.devices}
         <DeckGrid
           page={currentPage}

@@ -5,6 +5,8 @@
    * BrightnessControl.cs, shows unconfirmed styling until the host replies,
    * and displays Chinese error text if a write fails.
    */
+  import { hostError, t } from "$lib/i18n/index.svelte";
+
   export type FaderColor = "accent" | "ochre" | "sage" | "violet";
 
   interface Props {
@@ -102,10 +104,10 @@
       }
     } catch (err) {
       if (!destroyed && revision === version) {
-        const detail = err instanceof Error && err.message ? err.message : "";
+        const detail = err instanceof Error && err.message ? hostError(null, err.message) : "";
         errorText = detail
-          ? `未写入 · ${detail}（仍为 ${confirmed}%）`
-          : `未写入 · 仍为 ${confirmed}%`;
+          ? t("controls.slider.faderUnwrittenWithDetail", { detail, value: confirmed })
+          : t("controls.slider.faderUnwritten", { value: confirmed });
         displayValue = confirmed;
       }
     } finally {

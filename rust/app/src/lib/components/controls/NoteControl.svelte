@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { DeckWidget } from "$lib/api/types";
+  import { t } from "$lib/i18n/index.svelte";
   import ControlFrame from "./ControlFrame.svelte";
 
   interface Props {
@@ -29,7 +30,7 @@
   {widget}
   {editing}
   {selected}
-  ariaLabel={title || "文字备忘"}
+  ariaLabel={title || t("kinds.note.label")}
   tooltip={text || undefined}
   {onSelect}
   {onStartMove}
@@ -40,7 +41,7 @@
       <div class="note-title">{title}</div>
     {/if}
     <p class={["note-text", { "is-empty": !text, "is-multi": multiLine }]}>
-      {text || title || "空备忘"}
+      {text || title || t("controls.note.empty")}
     </p>
   </div>
 </ControlFrame>

@@ -6,93 +6,107 @@ import type {
   MetricsSnapshot,
   Reply,
   StateEnvelope,
+  UiLanguageSetting,
+  UiLocale,
+  UiSettingsView,
+  UiThemeSetting,
 } from "$lib/api/types";
 import {
   columnsOf,
   defaultSizeForKind,
   findSpace,
+  getKindLabel,
   getKindMeta,
   newUuid,
   updateWidget,
 } from "$lib/deck/rules";
+import {
+  detectSystemLocale,
+  formatTimeLong,
+  hostError,
+  setLocale,
+  t,
+} from "$lib/i18n/index.svelte";
 
 export type ThemeMode = "dark" | "light";
 
-const THEME_STORAGE_KEY = "deckhand.theme";
-
-function formatTime(iso: string): string {
+function formatObserved(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "--:--:--";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return formatTimeLong(date);
 }
 
 class AppStore {
   theme = $state<ThemeMode>("dark");
+  themePref = $state<UiThemeSetting>(null);
+  languagePref = $state<UiLanguageSetting>(null);
   envelope = $state<StateEnvelope | null>(null);
   deck = $state<DeckProfile | null>(null);
   activePageId = $state<string>("");
   metrics = $state<MetricsSnapshot | null>(null);
-  metricsError = $state<string | null>(null);
+  private metricsErrorRaw = $state<string | null>(null);
   loading = $state<boolean>(true);
-  hostError = $state<string | null>(null);
+  private hostErrorRaw = $state<{ code: string | null; message: string } | null>(null);
   toastMessage = $state<string>("");
   toastError = $state<boolean>(false);
   toastVisible = $state<boolean>(false);
 
   private initialized = false;
   private unsubscribeState: Promise<() => void> | null = null;
+  private unsubscribeUiSettings: Promise<() => void> | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private samplingMetrics = false;
+  private urlThemeOverride: ThemeMode | null = null;
+  private urlLangOverride: UiLocale | null = null;
 
   devices = $derived(this.envelope?.Devices ?? null);
-  connected = $derived(this.envelope !== null && this.hostError === null);
+  hostError = $derived(
+    this.hostErrorRaw ? hostError(this.hostErrorRaw.code, this.hostErrorRaw.message) : null
+  );
+  metricsError = $derived(
+    this.metricsErrorRaw ? hostError(null, this.metricsErrorRaw) : null
+  );
+  connected = $derived(this.envelope !== null && this.hostErrorRaw === null);
   observedText = $derived(
-    this.envelope ? formatTime(this.envelope.ObservedAt) : "--:--:--"
+    this.envelope ? formatObserved(this.envelope.ObservedAt) : "--:--:--"
   );
 
   init(): void {
     if (this.initialized) return;
     this.initialized = true;
 
-    this.initTheme();
+    this.applyUrlOverrides();
 
     const client = getClient();
+    this.unsubscribeUiSettings = client
+      .onUiSettings((view) => this.applyUiSettings(view, false))
+      .catch(() => () => {});
+    void this.unsubscribeUiSettings.then(() => this.loadUiSettings());
+
     this.unsubscribeState = client.onState((next) => this.applyState(next)).catch(() => {
-      this.showToast("无法订阅主机状态，请重新打开窗口", true);
+      this.showToast(t("errors.subscribeFailed"), true);
       return () => {};
     });
     // Register before taking the initial snapshot so changes cannot fall in a gap.
     void this.unsubscribeState.then(() => this.bootstrap());
   }
 
-  private applyState(next: StateEnvelope): void {
-    if (!this.envelope || this.envelope.Epoch !== next.Epoch ||
-        this.envelope.Sequence <= next.Sequence) {
-      this.envelope = next;
-      this.hostError = null;
-    }
-  }
-
-  private initTheme(): void {
+  private applyUrlOverrides(): void {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const paramTheme = params.get("theme");
-    let initial: ThemeMode = "dark";
     if (paramTheme === "light" || paramTheme === "dark") {
-      initial = paramTheme;
-    } else {
-      try {
-        const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-        if (stored === "light" || stored === "dark") initial = stored;
-      } catch {
-        // Ignore storage errors in restricted webviews.
-      }
+      this.urlThemeOverride = paramTheme;
+      this.applyThemeDom(paramTheme);
     }
-    this.setTheme(initial);
+    const paramLang = params.get("lang");
+    if (paramLang === "en" || paramLang === "zh-CN") {
+      this.urlLangOverride = paramLang;
+      setLocale(paramLang);
+    }
   }
 
-  setTheme(mode: ThemeMode): void {
+  private applyThemeDom(mode: ThemeMode): void {
     this.theme = mode;
     if (typeof document !== "undefined") {
       if (mode === "light") {
@@ -101,17 +115,84 @@ class AppStore {
         delete document.documentElement.dataset.theme;
       }
     }
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem(THEME_STORAGE_KEY, mode);
-      } catch {
-        // Ignore storage errors.
-      }
+  }
+
+  private applyUiSettings(view: UiSettingsView, initial: boolean): void {
+    this.languagePref = view.Language;
+    this.themePref = view.Theme;
+
+    if (!initial || !this.urlLangOverride) {
+      setLocale(view.EffectiveLanguage);
+    }
+    if (!initial || !this.urlThemeOverride) {
+      this.applyThemeDom(view.Theme === "light" ? "light" : "dark");
+    }
+  }
+
+  async loadUiSettings(): Promise<void> {
+    const client = getClient();
+    try {
+      const view = await client.loadUiSettings();
+      this.applyUiSettings(view, true);
+    } catch {
+      // Missing or unreadable settings silently keep defaults.
+    }
+  }
+
+  private applyState(next: StateEnvelope): void {
+    if (
+      !this.envelope ||
+      this.envelope.Epoch !== next.Epoch ||
+      this.envelope.Sequence <= next.Sequence
+    ) {
+      this.envelope = next;
+      this.hostErrorRaw = null;
+    }
+  }
+
+  async setTheme(mode: ThemeMode): Promise<void> {
+    this.urlThemeOverride = null;
+    this.themePref = mode;
+    this.applyThemeDom(mode);
+    const client = getClient();
+    try {
+      await client.saveUiSettings({
+        Version: 1,
+        Language: this.languagePref,
+        Theme: mode,
+      });
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("errors.saveUiSettingsFailed"),
+        true
+      );
     }
   }
 
   toggleTheme(): void {
-    this.setTheme(this.theme === "dark" ? "light" : "dark");
+    void this.setTheme(this.theme === "dark" ? "light" : "dark");
+  }
+
+  async setLanguage(pref: UiLanguageSetting): Promise<void> {
+    this.urlLangOverride = null;
+    this.languagePref = pref;
+    const immediate: UiLocale =
+      pref === "zh-CN" ? "zh-CN" : pref === "en" ? "en" : detectSystemLocale();
+    setLocale(immediate);
+
+    const client = getClient();
+    try {
+      await client.saveUiSettings({
+        Version: 1,
+        Language: pref,
+        Theme: this.themePref,
+      });
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("errors.saveUiSettingsFailed"),
+        true
+      );
+    }
   }
 
   showToast(message: string, isError = false): void {
@@ -139,7 +220,10 @@ class AppStore {
       const next = await client.state();
       this.applyState(next);
     } catch (err) {
-      this.hostError = err instanceof Error ? err.message : "无法连接到本地主机";
+      this.hostErrorRaw = {
+        code: null,
+        message: err instanceof Error && err.message ? err.message : t("errors.connectFailed"),
+      };
     }
   }
 
@@ -152,13 +236,22 @@ class AppStore {
         this.activePageId = profile.HomePageId;
       }
     } catch (err) {
-      this.showToast(err instanceof Error ? err.message : "无法读取布局配置", true);
+      this.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("errors.loadDeckFailed"),
+        true
+      );
     }
   }
 
   async saveDeck(profile: DeckProfile): Promise<void> {
     const client = getClient();
-    await client.saveDeck(profile);
+    try {
+      await client.saveDeck(profile);
+    } catch (err) {
+      throw new Error(
+        err instanceof Error ? hostError(null, err.message) : t("deck.saveFailed")
+      );
+    }
     this.deck = profile;
     if (!profile.Pages.some((p) => p.Id === this.activePageId)) {
       this.activePageId = profile.HomePageId;
@@ -172,9 +265,16 @@ class AppStore {
     extra?: SendExtra
   ): Promise<Reply> {
     const client = getClient();
-    const reply = await client.send(type, resourceId, value, extra);
+    let reply: Reply;
+    try {
+      reply = await client.send(type, resourceId, value, extra);
+    } catch (err) {
+      throw new Error(
+        err instanceof Error ? hostError(null, err.message) : t("errors.operationFailed")
+      );
+    }
     if (!reply.Success) {
-      throw new Error(reply.Message || "操作失败");
+      throw new Error(hostError(reply.Code, reply.Message));
     }
     if (reply.State) {
       this.applyState(reply.State);
@@ -201,9 +301,10 @@ class AppStore {
     try {
       const snap = await client.metrics();
       this.metrics = snap;
-      this.metricsError = snap.Error;
+      this.metricsErrorRaw = snap.Error;
     } catch (err) {
-      this.metricsError = err instanceof Error ? err.message : "采样不可用";
+      this.metricsErrorRaw =
+        err instanceof Error && err.message ? err.message : t("errors.metricsUnavailable");
     } finally {
       this.samplingMetrics = false;
     }
@@ -216,7 +317,7 @@ class AppStore {
     }
     const profile = this.deck;
     if (!profile) {
-      this.showToast("尚未加载控制面配置", true);
+      this.showToast(t("deck.notLoaded"), true);
       return;
     }
     const page =
@@ -230,14 +331,14 @@ class AppStore {
     const { width, height } = defaultSizeForKind(kind, cols);
     const spot = findSpace(page, cols, width, height);
     if (!spot) {
-      this.showToast("当前控制页没有足够空位，请先清理或新建一页。", true);
+      this.showToast(t("deck.noSpacePin"), true);
       return;
     }
 
     const widget: DeckWidget = {
       Id: newUuid(),
       Kind: kind,
-      Title: title.trim() || meta.label,
+      Title: title.trim() || getKindLabel(kind),
       X: spot.X,
       Y: spot.Y,
       Width: width,
@@ -249,23 +350,29 @@ class AppStore {
 
     const result = updateWidget(profile, page.Id, widget);
     if (result.error || !result.profile) {
-      this.showToast(result.error ?? "无法添加到控制面", true);
+      this.showToast(result.error ?? t("deck.pinFailed"), true);
       return;
     }
 
     try {
       await this.saveDeck(result.profile);
-      this.showToast(`已将「${widget.Title}」固定到「${page.Name}」`);
+      this.showToast(t("deck.pinned", { title: widget.Title, page: page.Name }));
     } catch (err) {
-      this.showToast(err instanceof Error ? err.message : "保存控制面失败", true);
+      this.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("deck.pinSaveFailed"),
+        true
+      );
     }
   }
 
   async destroy(): Promise<void> {
     this.initialized = false;
-    const pending = this.unsubscribeState;
+    const pendingState = this.unsubscribeState;
+    const pendingSettings = this.unsubscribeUiSettings;
     this.unsubscribeState = null;
-    if (pending) await (await pending)();
+    this.unsubscribeUiSettings = null;
+    if (pendingState) await Promise.resolve((await pendingState)());
+    if (pendingSettings) await Promise.resolve((await pendingSettings)());
   }
 }
 

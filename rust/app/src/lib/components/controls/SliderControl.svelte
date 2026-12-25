@@ -5,6 +5,7 @@
     resolveWidgetTitle,
     shortName,
   } from "$lib/deck/rules";
+  import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import ControlFrame from "./ControlFrame.svelte";
@@ -37,10 +38,14 @@
     if (kind === "output-volume") {
       const audio = devices.Audio;
       const defaultOut = audio.Devices.find((d) => d.IsDefault) ?? null;
-      const autoName = defaultOut ? shortName(defaultOut.Name) : "主音量";
+      const autoName = defaultOut ? shortName(defaultOut.Name) : t("kinds.output-volume.label");
       const label = resolveWidgetTitle(widget, autoName, defaultOut?.Name);
       const icon = widget.Icon || (audio.Muted ? "mute" : "output-volume");
-      const unavailable = audio.Error || (!defaultOut ? "无默认输出" : null);
+      const unavailable = audio.Error
+        ? hostError(null, audio.Error)
+        : !defaultOut
+          ? t("controls.slider.noDefaultOutput")
+          : null;
       return {
         label,
         icon,
@@ -58,13 +63,17 @@
     if (kind === "input-volume") {
       const input = devices.Input;
       const defaultMic = input?.Devices.find((d) => d.IsDefault) ?? null;
-      const autoName = defaultMic ? shortName(defaultMic.Name) : "麦克风";
+      const autoName = defaultMic ? shortName(defaultMic.Name) : t("kinds.input-volume.label");
       const label = resolveWidgetTitle(widget, autoName, defaultMic?.Name);
       const muted = Boolean(input?.Muted);
       const icon = widget.Icon || (muted ? "mic-off" : "input-volume");
       const unavailable = !input
-        ? "无可用麦克风"
-        : input.Error || (!defaultMic ? "无默认麦克风" : null);
+        ? t("controls.slider.noMicrophone")
+        : input.Error
+          ? hostError(null, input.Error)
+          : !defaultMic
+            ? t("controls.slider.noDefaultMicrophone")
+            : null;
       return {
         label,
         icon,
@@ -84,12 +93,14 @@
       const disp =
         devices.Displays.find((d) => d.Id === widget.Target) ??
         (widget.Target ? null : devices.Displays[0] ?? null);
-      const autoName = disp ? shortName(disp.Name) : "屏幕亮度";
+      const autoName = disp ? shortName(disp.Name) : t("kinds.display-brightness.label");
       const label = resolveWidgetTitle(widget, autoName, disp?.Name);
       const unavailable = !disp
-        ? "显示器离线"
+        ? t("controls.slider.displayOffline")
         : !disp.BrightnessSupported
-          ? disp.Error ?? "不支持亮度控制"
+          ? disp.Error
+            ? hostError(null, disp.Error)
+            : t("controls.slider.brightnessUnsupported")
           : null;
       return {
         label,
@@ -99,7 +110,7 @@
         muteable: false,
         unavailable,
         write: (next: number) => {
-          if (!disp) throw new Error("显示器离线");
+          if (!disp) throw new Error(t("controls.slider.displayOffline"));
           return appStore.writeNumeric("display.brightness.set", disp.Id, next);
         },
         toggleMute: null,
@@ -110,7 +121,7 @@
       const disp =
         devices.Displays.find((d) => d.Id === widget.Target) ??
         (widget.Target ? null : devices.Displays[0] ?? null);
-      const autoName = disp ? `${shortName(disp.Name)} SDR` : "SDR 亮度";
+      const autoName = disp ? `${shortName(disp.Name)} SDR` : t("kinds.display-sdr.label");
       const rawName = disp ? `${disp.Name} SDR` : null;
       const label = resolveWidgetTitle(widget, autoName, rawName);
       const canAdjust = Boolean(
@@ -119,7 +130,11 @@
           disp.Color.SdrPercent !== null &&
           disp.Color.DevicePath
       );
-      const unavailable = !disp ? "显示器离线" : !canAdjust ? "未开启 HDR" : null;
+      const unavailable = !disp
+        ? t("controls.slider.displayOffline")
+        : !canAdjust
+          ? t("controls.slider.hdrOff")
+          : null;
       return {
         label,
         icon: widget.Icon || "display-sdr",
@@ -129,7 +144,7 @@
         unavailable,
         write: (next: number) => {
           if (!disp || !disp.Color.DevicePath) {
-            throw new Error("未开启 HDR");
+            throw new Error(t("controls.slider.hdrOff"));
           }
           return appStore.writeNumeric("display.sdrWhiteLevel.set", disp.Color.DevicePath, next);
         },
@@ -141,7 +156,7 @@
     const app = (devices.Apps ?? []).find((a) => a.Id === widget.Target) ?? null;
     const fallbackName = widget.Target
       ? widget.Target.replace(/\.exe$/i, "")
-      : "应用音量";
+      : t("kinds.app-volume.label");
     const autoName = app ? app.Name : fallbackName;
     const label = resolveWidgetTitle(widget, autoName, app?.Name);
     const muted = Boolean(app?.Muted);
@@ -152,9 +167,9 @@
       value: app ? Math.round(app.Volume) : 0,
       muted,
       muteable: true,
-      unavailable: !app ? "未检测到音频会话" : null,
+      unavailable: !app ? t("controls.slider.noAudioSession") : null,
       write: (next: number) => {
-        if (!app) throw new Error("找不到该应用的音频会话");
+        if (!app) throw new Error(hostError(null, "找不到该应用的音频会话"));
         return appStore.writeNumeric("audio.app.volume.set", app.Id, next);
       },
       toggleMute: async () => {
@@ -240,7 +255,10 @@
     } catch (err) {
       if (!destroyed && revision === version) {
         displayValue = confirmed;
-        const detail = err instanceof Error && err.message ? err.message : "写入失败";
+        const detail =
+          err instanceof Error && err.message
+            ? hostError(null, err.message)
+            : t("controls.slider.writeFailed");
         appStore.showToast(detail, true);
       }
     } finally {
@@ -325,7 +343,12 @@
     try {
       await model.toggleMute();
     } catch (err) {
-      appStore.showToast(err instanceof Error ? err.message : "静音切换失败", true);
+      appStore.showToast(
+        err instanceof Error
+          ? hostError(null, err.message)
+          : t("controls.slider.muteToggleFailed"),
+        true
+      );
     } finally {
       muteBusy = false;
     }
@@ -349,8 +372,12 @@
       <button
         type="button"
         class={["slider-icon-btn", { "is-muted": model.muted }]}
-        title={model.muted ? "取消静音" : "静音"}
-        aria-label={model.muted ? `取消静音 ${model.label}` : `静音 ${model.label}`}
+        title={model.muted ? t("controls.slider.unmute") : t("controls.slider.mute")}
+        aria-label={
+          model.muted
+            ? t("controls.slider.unmuteNamed", { name: model.label })
+            : t("controls.slider.muteNamed", { name: model.label })
+        }
         aria-pressed={model.muted}
         disabled={isDisabled || muteBusy}
         tabindex={editing ? -1 : 0}
@@ -484,7 +511,10 @@
   .slider-label__status {
     font-size: var(--type-micro);
     color: var(--text-muted);
+    max-width: 55%;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     flex-shrink: 0;
   }
 

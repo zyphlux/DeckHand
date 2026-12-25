@@ -4,6 +4,7 @@
   import { openWindow, shouldUseMock } from "$lib/api/client";
   import "$lib/styles/tokens.css";
   import { appStore } from "$lib/state/app.svelte";
+  import { hostError } from "$lib/i18n/index.svelte";
   import Toast from "$lib/components/Toast.svelte";
 
   interface Props {
@@ -18,7 +19,9 @@
     if (path !== "/" && path !== "/studio" && path !== "/flyout") return;
     cancel();
     const kind = path === "/" ? "main" : path === "/studio" ? "studio" : "flyout";
-    void openWindow(kind).catch((err) => appStore.showToast(err.message, true));
+    void openWindow(kind).catch((err) =>
+      appStore.showToast(hostError(null, err instanceof Error ? err.message : undefined), true)
+    );
   });
 
   onMount(() => {

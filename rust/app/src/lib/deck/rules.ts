@@ -17,6 +17,7 @@ import type {
   SavedScene,
   SceneStep,
 } from "$lib/api/types";
+import { t, type MessageKey } from "$lib/i18n/index.svelte";
 
 export const MIN_COLUMNS = 2;
 export const MAX_COLUMNS = 8;
@@ -55,15 +56,15 @@ export type PaletteGroupKey = "audio" | "display" | "system" | "media" | "quick"
 
 export interface PaletteGroup {
   key: PaletteGroupKey;
-  label: string;
+  labelKey: MessageKey;
 }
 
 export const PALETTE_GROUPS: readonly PaletteGroup[] = [
-  { key: "audio", label: "音频" },
-  { key: "display", label: "显示" },
-  { key: "media", label: "媒体" },
-  { key: "system", label: "系统" },
-  { key: "quick", label: "快捷" },
+  { key: "audio", labelKey: "palette.groups.audio" },
+  { key: "display", labelKey: "palette.groups.display" },
+  { key: "media", labelKey: "palette.groups.media" },
+  { key: "system", labelKey: "palette.groups.system" },
+  { key: "quick", labelKey: "palette.groups.quick" },
 ] as const;
 
 export type ControlRenderType =
@@ -79,8 +80,8 @@ export type ControlRenderType =
 export type TileArchetype = "fader" | "button" | "readout";
 
 export interface KindMeta {
-  label: string;
-  description: string;
+  labelKey: MessageKey;
+  descriptionKey: MessageKey;
   group: PaletteGroupKey;
   renderType: ControlRenderType;
   archetype: TileArchetype;
@@ -91,8 +92,8 @@ export interface KindMeta {
 
 export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
   "output-volume": {
-    label: "主音量",
-    description: "调节系统默认输出音量与静音",
+    labelKey: "kinds.output-volume.label",
+    descriptionKey: "kinds.output-volume.description",
     group: "audio",
     renderType: "slider",
     archetype: "fader",
@@ -101,8 +102,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "blue",
   },
   "input-volume": {
-    label: "麦克风",
-    description: "调节默认麦克风增益与静音",
+    labelKey: "kinds.input-volume.label",
+    descriptionKey: "kinds.input-volume.description",
     group: "audio",
     renderType: "slider",
     archetype: "fader",
@@ -111,8 +112,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "mint",
   },
   "output-picker": {
-    label: "输出切换条",
-    description: "一行分段按钮，快速切换音频输出",
+    labelKey: "kinds.output-picker.label",
+    descriptionKey: "kinds.output-picker.description",
     group: "audio",
     renderType: "picker",
     archetype: "button",
@@ -121,8 +122,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "blue",
   },
   "input-picker": {
-    label: "麦克风切换条",
-    description: "一行分段按钮，快速切换录音设备",
+    labelKey: "kinds.input-picker.label",
+    descriptionKey: "kinds.input-picker.description",
     group: "audio",
     renderType: "picker",
     archetype: "button",
@@ -131,8 +132,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "mint",
   },
   "audio-device": {
-    label: "指定输出",
-    description: "点按切换到某个固定输出设备",
+    labelKey: "kinds.audio-device.label",
+    descriptionKey: "kinds.audio-device.description",
     group: "audio",
     renderType: "toggle",
     archetype: "button",
@@ -141,8 +142,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "blue",
   },
   "audio-cycle": {
-    label: "循环输出",
-    description: "单键在多个音频输出之间依次切换",
+    labelKey: "kinds.audio-cycle.label",
+    descriptionKey: "kinds.audio-cycle.description",
     group: "audio",
     renderType: "toggle",
     archetype: "button",
@@ -151,8 +152,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "blue",
   },
   "app-volume": {
-    label: "应用音量",
-    description: "单独控制某个程序的音量与静音",
+    labelKey: "kinds.app-volume.label",
+    descriptionKey: "kinds.app-volume.description",
     group: "audio",
     renderType: "slider",
     archetype: "fader",
@@ -161,8 +162,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "violet",
   },
   mixer: {
-    label: "应用混音器",
-    description: "集中调节所有正在发声的应用音量",
+    labelKey: "kinds.mixer.label",
+    descriptionKey: "kinds.mixer.description",
     group: "audio",
     renderType: "mixer",
     archetype: "fader",
@@ -171,8 +172,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "violet",
   },
   "display-brightness": {
-    label: "屏幕亮度",
-    description: "通过 DDC/CI 调节显示器硬件亮度",
+    labelKey: "kinds.display-brightness.label",
+    descriptionKey: "kinds.display-brightness.description",
     group: "display",
     renderType: "slider",
     archetype: "fader",
@@ -181,8 +182,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "amber",
   },
   "display-sdr": {
-    label: "SDR 亮度",
-    description: "调节 HDR 模式下 SDR 内容的亮度",
+    labelKey: "kinds.display-sdr.label",
+    descriptionKey: "kinds.display-sdr.description",
     group: "display",
     renderType: "slider",
     archetype: "fader",
@@ -191,8 +192,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "amber",
   },
   hdr: {
-    label: "HDR 开关",
-    description: "一键开启或关闭指定显示器的 HDR",
+    labelKey: "kinds.hdr.label",
+    descriptionKey: "kinds.hdr.description",
     group: "display",
     renderType: "toggle",
     archetype: "button",
@@ -201,8 +202,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "amber",
   },
   media: {
-    label: "媒体控制",
-    description: "显示正在播放的曲目并控制切歌与暂停",
+    labelKey: "kinds.media.label",
+    descriptionKey: "kinds.media.description",
     group: "media",
     renderType: "media",
     archetype: "readout",
@@ -211,8 +212,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "mint",
   },
   "power-mode": {
-    label: "电源模式",
-    description: "在节能、平衡、性能之间快速切换",
+    labelKey: "kinds.power-mode.label",
+    descriptionKey: "kinds.power-mode.description",
     group: "system",
     renderType: "picker",
     archetype: "button",
@@ -221,8 +222,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "amber",
   },
   "keep-awake": {
-    label: "保持唤醒",
-    description: "临时阻止系统与显示器进入休眠",
+    labelKey: "kinds.keep-awake.label",
+    descriptionKey: "kinds.keep-awake.description",
     group: "system",
     renderType: "toggle",
     archetype: "button",
@@ -231,8 +232,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "mint",
   },
   bluetooth: {
-    label: "蓝牙音频",
-    description: "连接或断开已配对手机的蓝牙音频",
+    labelKey: "kinds.bluetooth.label",
+    descriptionKey: "kinds.bluetooth.description",
     group: "system",
     renderType: "toggle",
     archetype: "button",
@@ -241,8 +242,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "blue",
   },
   lock: {
-    label: "锁屏",
-    description: "立即锁定当前 Windows 会话",
+    labelKey: "kinds.lock.label",
+    descriptionKey: "kinds.lock.description",
     group: "system",
     renderType: "button",
     archetype: "button",
@@ -251,8 +252,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "amber",
   },
   "screen-off": {
-    label: "关闭屏幕",
-    description: "立刻熄灭显示器，动鼠标即可唤醒",
+    labelKey: "kinds.screen-off.label",
+    descriptionKey: "kinds.screen-off.description",
     group: "system",
     renderType: "button",
     archetype: "button",
@@ -261,8 +262,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "amber",
   },
   performance: {
-    label: "系统负载",
-    description: "紧凑双进度条，实时显示 CPU 与内存",
+    labelKey: "kinds.performance.label",
+    descriptionKey: "kinds.performance.description",
     group: "system",
     renderType: "stat",
     archetype: "readout",
@@ -271,8 +272,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "mint",
   },
   clock: {
-    label: "时钟",
-    description: "紧凑时间与日期小块",
+    labelKey: "kinds.clock.label",
+    descriptionKey: "kinds.clock.description",
     group: "system",
     renderType: "stat",
     archetype: "readout",
@@ -281,8 +282,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "blue",
   },
   scene: {
-    label: "场景",
-    description: "一键应用保存的整套音频与亮度配置",
+    labelKey: "kinds.scene.label",
+    descriptionKey: "kinds.scene.description",
     group: "quick",
     renderType: "button",
     archetype: "button",
@@ -291,8 +292,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "violet",
   },
   action: {
-    label: "快捷操作",
-    description: "执行工作室中保存的程序或快捷键",
+    labelKey: "kinds.action.label",
+    descriptionKey: "kinds.action.description",
     group: "quick",
     renderType: "button",
     archetype: "button",
@@ -301,8 +302,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "blue",
   },
   preset: {
-    label: "数值预设",
-    description: "一键把音量或亮度设为固定百分比",
+    labelKey: "kinds.preset.label",
+    descriptionKey: "kinds.preset.description",
     group: "quick",
     renderType: "button",
     archetype: "button",
@@ -311,8 +312,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "violet",
   },
   launch: {
-    label: "启动目标",
-    description: "打开程序路径、网页或 Windows 设置页",
+    labelKey: "kinds.launch.label",
+    descriptionKey: "kinds.launch.description",
     group: "quick",
     renderType: "button",
     archetype: "button",
@@ -321,8 +322,8 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     accent: "blue",
   },
   note: {
-    label: "文字备忘",
-    description: "单行或多行简短文字标签",
+    labelKey: "kinds.note.label",
+    descriptionKey: "kinds.note.description",
     group: "quick",
     renderType: "note",
     archetype: "readout",
@@ -334,32 +335,57 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
 
 export interface PresetCommandOption {
   command: PresetCommand;
-  label: string;
-  shortLabel: string;
+  labelKey: MessageKey;
+  shortLabelKey: MessageKey;
   targetType: "none" | "display" | "app";
 }
 
 export const PRESET_COMMANDS: readonly PresetCommandOption[] = [
-  { command: "audio.volume.set", label: "主输出音量", shortLabel: "音量", targetType: "none" },
-  { command: "audio.input.volume.set", label: "麦克风音量", shortLabel: "麦克风", targetType: "none" },
-  { command: "display.brightness.set", label: "屏幕亮度", shortLabel: "亮度", targetType: "display" },
-  { command: "display.sdrWhiteLevel.set", label: "SDR 亮度", shortLabel: "SDR", targetType: "display" },
-  { command: "audio.app.volume.set", label: "应用音量", shortLabel: "应用音量", targetType: "app" },
+  {
+    command: "audio.volume.set",
+    labelKey: "presetCommands.outputVolume",
+    shortLabelKey: "presetCommands.outputVolumeShort",
+    targetType: "none",
+  },
+  {
+    command: "audio.input.volume.set",
+    labelKey: "presetCommands.inputVolume",
+    shortLabelKey: "presetCommands.inputVolumeShort",
+    targetType: "none",
+  },
+  {
+    command: "display.brightness.set",
+    labelKey: "presetCommands.displayBrightness",
+    shortLabelKey: "presetCommands.displayBrightnessShort",
+    targetType: "display",
+  },
+  {
+    command: "display.sdrWhiteLevel.set",
+    labelKey: "presetCommands.displaySdr",
+    shortLabelKey: "presetCommands.displaySdrShort",
+    targetType: "display",
+  },
+  {
+    command: "audio.app.volume.set",
+    labelKey: "presetCommands.appVolume",
+    shortLabelKey: "presetCommands.appVolumeShort",
+    targetType: "app",
+  },
 ] as const;
 
 const VALID_PRESET_COMMANDS = new Set<string>(PRESET_COMMANDS.map((p) => p.command));
 
 export interface AccentOption {
   key: DeckAccent;
-  label: string;
+  labelKey: MessageKey;
   cssVar: string;
 }
 
 export const ACCENT_OPTIONS: readonly AccentOption[] = [
-  { key: "blue", label: "钴蓝", cssVar: "var(--tile-blue)" },
-  { key: "mint", label: "青松", cssVar: "var(--tile-mint)" },
-  { key: "violet", label: "紫罗兰", cssVar: "var(--tile-violet)" },
-  { key: "amber", label: "琥珀", cssVar: "var(--tile-amber)" },
+  { key: "blue", labelKey: "accents.blue", cssVar: "var(--tile-blue)" },
+  { key: "mint", labelKey: "accents.mint", cssVar: "var(--tile-mint)" },
+  { key: "violet", labelKey: "accents.violet", cssVar: "var(--tile-violet)" },
+  { key: "amber", labelKey: "accents.amber", cssVar: "var(--tile-amber)" },
 ] as const;
 
 const VALID_ACCENTS = new Set<string>(["mint", "blue", "violet", "amber"]);
@@ -373,6 +399,14 @@ export function getKindMeta(kind: string): KindMeta {
     return KIND_META[kind as DeckWidgetKind];
   }
   return KIND_META.note;
+}
+
+export function getKindLabel(kind: string): string {
+  return t(getKindMeta(kind).labelKey);
+}
+
+export function getKindDescription(kind: string): string {
+  return t(getKindMeta(kind).descriptionKey);
 }
 
 export function isDeckKind(kind: string): kind is DeckWidgetKind {
@@ -458,18 +492,20 @@ export function isValidLaunchTarget(raw: string | null | undefined): boolean {
 }
 
 export function launchTargetShortName(target: string | null | undefined): string {
-  if (!target) return "启动";
+  if (!target) return t("controls.launch.default");
   const trimmed = target.trim();
-  if (!trimmed) return "启动";
+  if (!trimmed) return t("controls.launch.default");
   if (/^ms-settings:/i.test(trimmed)) {
     const seg = trimmed.slice("ms-settings:".length).split(/[/?#]/)[0];
-    return seg ? `设置 · ${seg}` : "系统设置";
+    return seg
+      ? t("controls.launch.settingsPage", { name: seg })
+      : t("controls.launch.settings");
   }
   if (/^https?:\/\//i.test(trimmed)) {
     try {
       return new URL(trimmed).hostname.replace(/^www\./, "");
     } catch {
-      return "网页";
+      return t("controls.launch.web");
     }
   }
   const parts = trimmed.split(/[\\/]+/).filter(Boolean);
@@ -629,7 +665,7 @@ export function cleanWidget(w: DeckWidget): DeckWidget {
 
 /**
  * Mirrors deck::validate() in rust/crates/deckhand-core/src/deck.rs + spec §2.
- * Returns null if valid, or a Chinese error string matching the host rules.
+ * Returns null if valid, or a localized error string matching the host rules.
  */
 export function validateDeck(profile: DeckProfile): string | null {
   if (
@@ -639,7 +675,7 @@ export function validateDeck(profile: DeckProfile): string | null {
     profile.Pages.length < 1 ||
     profile.Pages.length > 15
   ) {
-    return "主页配置版本、列数或页面数量无效。";
+    return t("validation.deckMeta");
   }
 
   const ids = new Set<string>();
@@ -656,7 +692,7 @@ export function validateDeck(profile: DeckProfile): string | null {
       positions.has(page.Position) ||
       page.Widgets.length > 40
     ) {
-      return "页面名称、顺序或标识无效；位置编号不能重复。";
+      return t("validation.pageMeta");
     }
     ids.add(page.Id);
     positions.add(page.Position);
@@ -665,7 +701,7 @@ export function validateDeck(profile: DeckProfile): string | null {
       page.Columns !== null &&
       (!Number.isInteger(page.Columns) || page.Columns < MIN_COLUMNS || page.Columns > MAX_COLUMNS)
     ) {
-      return `页面列数必须在 ${MIN_COLUMNS}–${MAX_COLUMNS} 之间。`;
+      return t("validation.pageCols", { min: MIN_COLUMNS, max: MAX_COLUMNS });
     }
 
     const cols = columnsOf(profile, page);
@@ -693,7 +729,7 @@ export function validateDeck(profile: DeckProfile): string | null {
         w.Y < 0 ||
         w.Y > MAX_ROWS - w.Height
       ) {
-        return "模块内容或尺寸无效。";
+        return t("validation.widgetMeta");
       }
 
       if (w.Items !== undefined && w.Items !== null) {
@@ -702,19 +738,19 @@ export function validateDeck(profile: DeckProfile): string | null {
           w.Items.length > MAX_ITEMS ||
           w.Items.some((item) => typeof item !== "string" || !fitsUtf16(item, 2048))
         ) {
-          return `选项列表最多 ${MAX_ITEMS} 项，每项不超过 2048 字符。`;
+          return t("validation.itemsLimit", { max: MAX_ITEMS });
         }
       }
 
       if (w.Command !== undefined && w.Command !== null && w.Command !== "") {
         if (!VALID_PRESET_COMMANDS.has(w.Command)) {
-          return "预设命令不受支持。";
+          return t("validation.presetCommand");
         }
       }
 
       if (w.Value !== undefined && w.Value !== null) {
         if (!Number.isFinite(w.Value) || w.Value < 0 || w.Value > 100) {
-          return "预设数值必须在 0–100 之间。";
+          return t("validation.presetValue");
         }
       }
 
@@ -722,14 +758,14 @@ export function validateDeck(profile: DeckProfile): string | null {
 
       for (let j = 0; j < i; j++) {
         if (intersects(page.Widgets[j], w.X, w.Y, w.Width, w.Height)) {
-          return "模块位置重叠，请移动到空白位置。";
+          return t("validation.overlap");
         }
       }
     }
   }
 
   if (!profile.Pages.some((p) => p.Id === profile.HomePageId)) {
-    return "默认主页不存在。";
+    return t("validation.missingHome");
   }
 
   return null;
@@ -748,7 +784,7 @@ export function updateWidget(
   const next = cloneProfile(profile);
   const page = next.Pages.find((p) => p.Id === pageId);
   if (!page) {
-    return { profile: null, error: "页面不存在" };
+    return { profile: null, error: t("validation.missingPage") };
   }
   const cleaned = cleanWidget(widget);
   const idx = page.Widgets.findIndex((w) => w.Id === cleaned.Id);
@@ -773,7 +809,7 @@ export function removeWidget(
   const next = cloneProfile(profile);
   const page = next.Pages.find((p) => p.Id === pageId);
   if (!page) {
-    return { profile: null, error: "页面不存在" };
+    return { profile: null, error: t("validation.missingPage") };
   }
   page.Widgets = page.Widgets.filter((w) => w.Id !== widgetId);
   const err = validateDeck(next);
@@ -832,7 +868,7 @@ export function compactRepackPage(
       curX = 0;
     }
     if (curY + height > MAX_ROWS) {
-      return { page: null, error: "当前页模块过多，紧凑排列后超出 24 行上限。" };
+      return { page: null, error: t("validation.compactOverflow") };
     }
 
     packed.push(
@@ -981,7 +1017,7 @@ export function buildSceneFromState(
   }
   return {
     Id: newUuid(),
-    Name: name.trim() || "未命名场景",
+    Name: name.trim() || t("studio.scenes.untitled"),
     Steps: steps,
   };
 }

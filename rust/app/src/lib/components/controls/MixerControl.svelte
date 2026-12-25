@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { DeckWidget, DeviceState } from "$lib/api/types";
+  import { t } from "$lib/i18n/index.svelte";
   import ControlFrame from "./ControlFrame.svelte";
   import MixerRow from "./MixerRow.svelte";
 
@@ -36,7 +37,7 @@
   {widget}
   {editing}
   {selected}
-  ariaLabel={widget.Title.trim() || "应用混音器"}
+  ariaLabel={widget.Title.trim() || t("kinds.mixer.label")}
   {onSelect}
   {onStartMove}
   {onStartResize}
@@ -47,7 +48,7 @@
     {/if}
 
     {#if apps.length === 0}
-      <div class="mixer-empty">暂无播放音频的应用</div>
+      <div class="mixer-empty">{t("controls.mixer.empty")}</div>
     {:else}
       <div class="mixer-list">
         {#each apps as app (app.Id)}

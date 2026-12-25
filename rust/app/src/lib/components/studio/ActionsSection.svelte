@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { DeviceState, SavedAction } from "$lib/api/types";
   import { newUuid } from "$lib/deck/rules";
+  import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
@@ -32,9 +33,12 @@
     busy = true;
     try {
       await appStore.sendCommand("action.run", act.Id);
-      appStore.showToast(`已触发「${act.Name}」`);
+      appStore.showToast(t("controls.button.actionTriggered", { name: act.Name }));
     } catch (err) {
-      appStore.showToast(err instanceof Error ? err.message : "执行失败", true);
+      appStore.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("studio.actions.runFailed"),
+        true
+      );
     } finally {
       busy = false;
     }
@@ -45,9 +49,12 @@
     busy = true;
     try {
       await appStore.sendCommand("action.delete", act.Id);
-      appStore.showToast(`已删除「${act.Name}」`);
+      appStore.showToast(t("studio.actions.deleted", { name: act.Name }));
     } catch (err) {
-      appStore.showToast(err instanceof Error ? err.message : "删除失败", true);
+      appStore.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("studio.actions.deleteFailed"),
+        true
+      );
     } finally {
       busy = false;
     }
@@ -57,7 +64,7 @@
     e.preventDefault();
     formError = "";
     if (!name.trim() || !target.trim()) {
-      formError = "请填写名称和程序路径（或网址）。";
+      formError = t("studio.actions.formRequired");
       return;
     }
     busy = true;
@@ -72,9 +79,10 @@
       name = "";
       target = "";
       shortcut = "";
-      appStore.showToast(`已保存快捷操作「${action.Name}」`);
+      appStore.showToast(t("studio.actions.saved", { name: action.Name }));
     } catch (err) {
-      formError = err instanceof Error ? err.message : "保存失败";
+      formError =
+        err instanceof Error ? hostError(null, err.message) : t("studio.actions.saveFailed");
     } finally {
       busy = false;
     }
@@ -88,20 +96,20 @@
         <span class="panel__icon">
           <Icon name="action" />
         </span>
-        <h2 class="panel__title">软件与快捷键</h2>
+        <h2 class="panel__title">{t("studio.actions.title")}</h2>
       </div>
-      <span class="tag">{devices.Actions.length} 项</span>
+      <span class="tag">{t("studio.actions.count", { count: devices.Actions.length })}</span>
     </div>
 
     {#if devices.WorkflowError}
       <div class="advisory advisory--danger" role="alert">
         <Icon name="alert" size="sm" />
-        <span>{devices.WorkflowError}</span>
+        <span>{hostError(null, devices.WorkflowError)}</span>
       </div>
     {/if}
 
     {#if devices.Actions.length === 0}
-      <p class="panel__prose">还没有快捷操作。在右侧添加常用程序、文件或快捷键。</p>
+      <p class="panel__prose">{t("studio.actions.empty")}</p>
     {:else}
       <div class="item-list">
         {#each actionItems as { act, keys } (act.Id)}
@@ -125,13 +133,13 @@
                 onclick={() => void runAction(act)}
               >
                 <Icon name="play" size="sm" />
-                <span>执行</span>
+                <span>{t("studio.actions.run")}</span>
               </button>
               <button
                 type="button"
                 class="btn btn--ghost btn--icon"
-                title="固定到控制面"
-                aria-label="将 {act.Name} 固定到控制面"
+                title={t("common.pinToDeck")}
+                aria-label={t("common.pinNamedToDeck", { name: act.Name })}
                 onclick={() => void appStore.pinToDeck("action", act.Id, act.Name)}
               >
                 <Icon name="pin" size="sm" />
@@ -139,8 +147,8 @@
               <button
                 type="button"
                 class="btn btn--ghost btn--icon"
-                title="删除快捷操作"
-                aria-label="删除 {act.Name}"
+                title={t("studio.actions.deleteTitle")}
+                aria-label={t("common.deleteNamed", { name: act.Name })}
                 disabled={busy}
                 onclick={() => void deleteAction(act)}
               >
@@ -159,18 +167,23 @@
         <span class="panel__icon">
           <Icon name="plus" />
         </span>
-        <h2 class="panel__title">添加快捷操作</h2>
+        <h2 class="panel__title">{t("studio.actions.addTitle")}</h2>
       </div>
     </div>
 
     <form class="action-form" onsubmit={saveAction}>
       <label class="field">
-        <span class="field__label">名称</span>
-        <input class="input" type="text" placeholder="例如：区域截屏" bind:value={name} />
+        <span class="field__label">{t("studio.actions.name")}</span>
+        <input
+          class="input"
+          type="text"
+          placeholder={t("studio.actions.namePlaceholder")}
+          bind:value={name}
+        />
       </label>
 
       <label class="field">
-        <span class="field__label">程序 / 文件完整路径，或 http(s) 网址</span>
+        <span class="field__label">{t("studio.actions.target")}</span>
         <input
           class="input mono-input"
           type="text"
@@ -180,7 +193,7 @@
       </label>
 
       <label class="field">
-        <span class="field__label">快捷键（可留空，例如 Ctrl+Shift+S）</span>
+        <span class="field__label">{t("studio.actions.shortcut")}</span>
         <input class="input mono-input" type="text" placeholder="Ctrl+Shift+S" bind:value={shortcut} />
       </label>
 
@@ -191,7 +204,7 @@
       <div>
         <button type="submit" class="btn btn--primary" disabled={busy}>
           <Icon name="check" size="sm" />
-          <span>保存操作</span>
+          <span>{t("studio.actions.save")}</span>
         </button>
       </div>
     </form>

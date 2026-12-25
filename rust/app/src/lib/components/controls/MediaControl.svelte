@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { DeckWidget, DeviceState } from "$lib/api/types";
+  import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import ControlFrame from "./ControlFrame.svelte";
@@ -30,9 +31,9 @@
   const showLabel = $derived(widget.ShowLabel !== false);
   const iconName = $derived(widget.Icon || "media");
   const trackText = $derived.by(() => {
-    if (!media) return "无媒体播放";
+    if (!media) return t("controls.media.nothingPlaying");
     if (media.Artist && media.Title) return `${media.Title} · ${media.Artist}`;
-    return media.Title || media.App || "正在播放";
+    return media.Title || media.App || t("controls.media.playingFallback");
   });
 
   async function sendMedia(cmd: "media.previous" | "media.playpause" | "media.next"): Promise<void> {
@@ -41,7 +42,10 @@
     try {
       await appStore.sendCommand(cmd);
     } catch (err) {
-      appStore.showToast(err instanceof Error ? err.message : "媒体控制失败", true);
+      appStore.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("controls.media.controlFailed"),
+        true
+      );
     } finally {
       busy = false;
     }
@@ -53,8 +57,8 @@
   {editing}
   {selected}
   disabled={!editing && !media}
-  ariaLabel={widget.Title.trim() || "媒体控制"}
-  tooltip={media ? `${trackText}${media.App ? ` (${media.App})` : ""}` : "当前没有可控制的媒体"}
+  ariaLabel={widget.Title.trim() || t("kinds.media.label")}
+  tooltip={media ? `${trackText}${media.App ? ` (${media.App})` : ""}` : t("controls.media.noControllableMedia")}
   {onSelect}
   {onStartMove}
   {onStartResize}
@@ -74,8 +78,8 @@
       <button
         type="button"
         class="media-btn"
-        title="上一曲"
-        aria-label="上一曲"
+        title={t("controls.media.previous")}
+        aria-label={t("controls.media.previous")}
         disabled={editing || busy || !media || !media.CanPrevious}
         tabindex={editing ? -1 : 0}
         onclick={() => void sendMedia("media.previous")}
@@ -86,8 +90,8 @@
       <button
         type="button"
         class={["media-btn", "media-btn--play", { "is-playing": Boolean(media?.Playing) }]}
-        title={media?.Playing ? "暂停" : "播放"}
-        aria-label={media?.Playing ? "暂停" : "播放"}
+        title={media?.Playing ? t("controls.media.pause") : t("controls.media.play")}
+        aria-label={media?.Playing ? t("controls.media.pause") : t("controls.media.play")}
         disabled={editing || busy || !media}
         tabindex={editing ? -1 : 0}
         onclick={() => void sendMedia("media.playpause")}
@@ -98,8 +102,8 @@
       <button
         type="button"
         class="media-btn"
-        title="下一曲"
-        aria-label="下一曲"
+        title={t("controls.media.next")}
+        aria-label={t("controls.media.next")}
         disabled={editing || busy || !media || !media.CanNext}
         tabindex={editing ? -1 : 0}
         onclick={() => void sendMedia("media.next")}
@@ -197,7 +201,7 @@
   }
 
   .media-btn--play.is-playing:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--ctrl-solid) 88%, #ffffff 12%);
+    filter: brightness(1.06);
   }
 
   @container (max-width: 220px) {

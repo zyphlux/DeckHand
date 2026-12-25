@@ -7,6 +7,7 @@
     resolveWidgetTitle,
     shortName,
   } from "$lib/deck/rules";
+  import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import ControlFrame from "./ControlFrame.svelte";
@@ -49,40 +50,40 @@
 
     if (kind === "scene") {
       const sc = devices.Scenes.find((s) => s.Id === widget.Target) ?? null;
-      const autoName = sc ? sc.Name : "场景";
+      const autoName = sc ? sc.Name : t("kinds.scene.label");
       const label = resolveWidgetTitle(widget, autoName, sc?.Name);
       return {
         label,
         icon: widget.Icon || "scene",
         disabled: !sc,
-        tooltip: sc ? sc.Name : "场景未选择或已删除",
+        tooltip: sc ? sc.Name : t("controls.button.sceneMissing"),
         run: async () => {
           if (!sc) return;
           await appStore.sendCommand("scene.run", sc.Id);
-          appStore.showToast(`已应用「${sc.Name}」`);
+          appStore.showToast(t("controls.button.sceneApplied", { name: sc.Name }));
         },
       };
     }
 
     if (kind === "action") {
       const act = devices.Actions.find((a) => a.Id === widget.Target) ?? null;
-      const autoName = act ? act.Name : "快捷操作";
+      const autoName = act ? act.Name : t("kinds.action.label");
       const label = resolveWidgetTitle(widget, autoName, act?.Name);
       return {
         label,
         icon: widget.Icon || "action",
         disabled: !act,
-        tooltip: act ? act.Name : "快捷操作未选择或已删除",
+        tooltip: act ? act.Name : t("controls.button.actionMissing"),
         run: async () => {
           if (!act) return;
           await appStore.sendCommand("action.run", act.Id);
-          appStore.showToast(`已触发「${act.Name}」`);
+          appStore.showToast(t("controls.button.actionTriggered", { name: act.Name }));
         },
       };
     }
 
     if (kind === "lock") {
-      const label = resolveWidgetTitle(widget, "锁屏");
+      const label = resolveWidgetTitle(widget, t("kinds.lock.label"));
       return {
         label,
         icon: widget.Icon || "lock",
@@ -90,13 +91,13 @@
         tooltip: label,
         run: async () => {
           await appStore.sendCommand("system.lock");
-          appStore.showToast("已锁定屏幕");
+          appStore.showToast(t("controls.button.screenLocked"));
         },
       };
     }
 
     if (kind === "screen-off") {
-      const label = resolveWidgetTitle(widget, "关闭屏幕");
+      const label = resolveWidgetTitle(widget, t("kinds.screen-off.label"));
       return {
         label,
         icon: widget.Icon || "screen-off",
@@ -104,7 +105,7 @@
         tooltip: label,
         run: async () => {
           await appStore.sendCommand("system.display.off");
-          appStore.showToast("已关闭屏幕");
+          appStore.showToast(t("controls.button.screenTurnedOff"));
         },
       };
     }
@@ -118,11 +119,11 @@
         label,
         icon: widget.Icon || "launch",
         disabled: !valid,
-        tooltip: target || "未设置启动目标",
+        tooltip: target || t("controls.button.launchNotSet"),
         run: async () => {
           if (!valid) return;
           await appStore.sendCommand("launch.run", target);
-          appStore.showToast(`已启动「${label}」`);
+          appStore.showToast(t("controls.button.launched", { name: label }));
         },
       };
     }
@@ -136,7 +137,7 @@
     const showVal = widget.ShowValue !== false;
 
     let resourceId: string | null = null;
-    let targetLabel = cmdMeta.shortLabel;
+    let targetLabel = t(cmdMeta.shortLabelKey);
     let disabled = false;
 
     if (cmdMeta.targetType === "display") {
@@ -170,10 +171,10 @@
       label,
       icon: widget.Icon || "preset",
       disabled,
-      tooltip: `${cmdMeta.label} → ${val}%`,
+      tooltip: t("controls.button.presetTooltip", { label: t(cmdMeta.labelKey), value: val }),
       run: async () => {
         await appStore.sendCommand(cmdMeta.command, resourceId, val);
-        appStore.showToast(`${label} 已应用`);
+        appStore.showToast(t("controls.button.presetApplied", { label }));
       },
     };
   });
@@ -193,7 +194,10 @@
         flashTimer = null;
       }, 280);
     } catch (err) {
-      appStore.showToast(err instanceof Error ? err.message : "操作失败", true);
+      appStore.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("errors.operationFailed"),
+        true
+      );
     } finally {
       busy = false;
     }
@@ -260,6 +264,7 @@
     font-weight: 500;
     line-height: 1.15;
     color: var(--text-primary);
+    min-width: 0;
     max-width: 100%;
     white-space: nowrap;
     overflow: hidden;
@@ -272,5 +277,6 @@
 
   .btn-body.is-active .btn-label {
     color: var(--ctrl-on);
+    font-weight: 600;
   }
 </style>

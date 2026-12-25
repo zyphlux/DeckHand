@@ -3,6 +3,7 @@
   import {
     ACCENT_OPTIONS,
     DECK_KINDS,
+    getKindLabel,
     getKindMeta,
     getPresetCommandMeta,
     isValidLaunchTarget,
@@ -13,6 +14,7 @@
     PRESET_COMMANDS,
     shortName,
   } from "$lib/deck/rules";
+  import { t } from "$lib/i18n/index.svelte";
   import { ICON_PICKER_OPTIONS } from "$lib/icons/catalog";
   import Icon from "$lib/icons/Icon.svelte";
 
@@ -126,7 +128,7 @@
       const found = availableItemPool.find((d) => d.id === id);
       return {
         id,
-        name: found ? found.name : "离线设备",
+        name: found ? found.name : t("inspector.offlineDevice"),
         offline: !found,
       };
     })
@@ -188,8 +190,12 @@
     if (!trimmed) return "";
     return isValidLaunchTarget(trimmed)
       ? ""
-      : "请输入绝对路径（如 C:\\...），或 http / https / ms-settings 链接";
+      : t("inspector.launchTargetInvalid");
   });
+
+  const selectedIconOption = $derived(
+    iconOverride ? ICON_PICKER_OPTIONS.find((opt) => opt.key === iconOverride) ?? null : null
+  );
 
   const sizePresets = $derived.by(() => {
     const raw: Array<{ w: number; h: number }> = [
@@ -390,7 +396,7 @@
     const col = xStr === "" ? Number.NaN : Number(xStr);
     const row = yStr === "" ? Number.NaN : Number(yStr);
     if (!Number.isInteger(col) || !Number.isInteger(row)) {
-      formError = "坐标请输入整数。";
+      formError = t("inspector.coordsIntError");
       return;
     }
     commitPatch({ X: col, Y: row });
@@ -401,18 +407,18 @@
   <button
     type="button"
     class="inspector-backdrop"
-    aria-label="关闭属性面板"
+    aria-label={t("inspector.closeAria")}
     onclick={onCloseSheet}
   ></button>
 {/if}
 
-<aside class={["inspector", { "is-sheet-open": sheetOpen }]} aria-label="控件属性">
+<aside class={["inspector", { "is-sheet-open": sheetOpen }]} aria-label={t("inspector.title")}>
   <div class="inspector__head">
-    <h2 class="inspector__title">控件属性</h2>
+    <h2 class="inspector__title">{t("inspector.title")}</h2>
     <button
       type="button"
       class="icon-btn inspector__close"
-      aria-label="关闭属性面板"
+      aria-label={t("inspector.closeAria")}
       onclick={onCloseSheet}
     >
       <Icon name="close" size="sm" />
@@ -420,21 +426,21 @@
   </div>
 
   {#if !widget}
-    <p class="inspector__empty">点选面板中的任意控件来调整名称、图标、目标或尺寸。</p>
+    <p class="inspector__empty">{t("inspector.empty")}</p>
   {:else}
     <div class="inspector-form">
       <!-- Kind -->
       <label class="field">
-        <span class="field__label">控件类型</span>
+        <span class="field__label">{t("inspector.kind")}</span>
         <select
           class="select"
           value={kind}
           onchange={(e) => handleKindChange((e.currentTarget as HTMLSelectElement).value)}
         >
           {#each kindGroups as g (g.group.key)}
-            <optgroup label={g.group.label}>
+            <optgroup label={t(g.group.labelKey)}>
               {#each g.kinds as k (k)}
-                <option value={k}>{getKindMeta(k).label}</option>
+                <option value={k}>{getKindLabel(k)}</option>
               {/each}
             </optgroup>
           {/each}
@@ -443,12 +449,12 @@
 
       <!-- Title -->
       <label class="field">
-        <span class="field__label">自定义标题</span>
+        <span class="field__label">{t("inspector.customTitle")}</span>
         <input
           class="input"
           type="text"
           maxlength="60"
-          placeholder="留空则自动使用简短名称"
+          placeholder={t("inspector.customTitlePlaceholder")}
           bind:value={title}
           oninput={handleTitleInput}
         />
@@ -457,21 +463,21 @@
       <!-- Preset command & value -->
       {#if kind === "preset"}
         <label class="field">
-          <span class="field__label">预设动作</span>
+          <span class="field__label">{t("inspector.presetAction")}</span>
           <select
             class="select"
             value={command}
             onchange={(e) => handlePresetCommandChange((e.currentTarget as HTMLSelectElement).value)}
           >
             {#each PRESET_COMMANDS as opt (opt.command)}
-              <option value={opt.command}>{opt.label}</option>
+              <option value={opt.command}>{t(opt.labelKey)}</option>
             {/each}
           </select>
         </label>
 
         <div class="field">
           <div class="field__row">
-            <span class="field__label">目标数值</span>
+            <span class="field__label">{t("inspector.targetValue")}</span>
             <span class="preset-num tabular">{presetValue}%</span>
           </div>
           <input
@@ -491,18 +497,18 @@
       <!-- Target picker -->
       {#if showTargetSelect}
         <label class="field">
-          <span class="field__label">绑定目标</span>
+          <span class="field__label">{t("inspector.target")}</span>
           <select
             class="select"
             value={target}
             onchange={(e) => handleTargetSelectChange((e.currentTarget as HTMLSelectElement).value)}
           >
-            <option value="">请选择目标</option>
+            <option value="">{t("inspector.selectTarget")}</option>
             {#each targetChoices as choice (choice.id)}
               <option value={choice.id}>{choice.name}</option>
             {/each}
             {#if hasOfflineSavedTarget}
-              <option value={target}>已离线 / 未运行（{target}）</option>
+              <option value={target}>{t("inspector.offlineSavedTarget", { target })}</option>
             {/if}
           </select>
         </label>
@@ -511,19 +517,19 @@
       <!-- Launch target text input with inline validation -->
       {#if kind === "launch"}
         <label class="field">
-          <span class="field__label">启动目标（路径或网址）</span>
+          <span class="field__label">{t("inspector.launchTarget")}</span>
           <input
             class={["input", "mono-input", { "is-invalid": Boolean(launchValidationError) }]}
             type="text"
             maxlength="2048"
-            placeholder="C:\... 或 https://... 或 ms-settings:sound"
+            placeholder={t("inspector.launchTargetPlaceholder")}
             bind:value={target}
             oninput={handleLaunchTargetInput}
           />
           {#if launchValidationError}
             <span class="field-error" role="alert">{launchValidationError}</span>
           {:else}
-            <span class="field-hint">支持绝对路径、http/https 或 ms-settings 链接。</span>
+            <span class="field-hint">{t("inspector.launchTargetHint")}</span>
           {/if}
         </label>
       {/if}
@@ -532,7 +538,7 @@
       {#if supportsItems}
         <div class="field">
           <div class="field__row">
-            <span class="field__label">包含设备与顺序</span>
+            <span class="field__label">{t("inspector.itemsLabel")}</span>
             <span class="field-count tabular">{items.length}/{MAX_ITEMS}</span>
           </div>
 
@@ -545,8 +551,8 @@
                     <button
                       type="button"
                       class="mini-btn"
-                      title="上移"
-                      aria-label="上移 {item.name}"
+                      title={t("common.moveUp")}
+                      aria-label={t("inspector.moveUpNamed", { name: item.name })}
                       disabled={i === 0}
                       onclick={() => moveItem(i, -1)}
                     >
@@ -555,8 +561,8 @@
                     <button
                       type="button"
                       class="mini-btn"
-                      title="下移"
-                      aria-label="下移 {item.name}"
+                      title={t("common.moveDown")}
+                      aria-label={t("inspector.moveDownNamed", { name: item.name })}
                       disabled={i === orderedSelectedItems.length - 1}
                       onclick={() => moveItem(i, 1)}
                     >
@@ -565,8 +571,8 @@
                     <button
                       type="button"
                       class="mini-btn mini-btn--danger"
-                      title="移除"
-                      aria-label="移除 {item.name}"
+                      title={t("common.remove")}
+                      aria-label={t("inspector.removeNamed", { name: item.name })}
                       onclick={() => removeItem(item.id)}
                     >
                       <Icon name="close" size="xs" />
@@ -576,7 +582,7 @@
               {/each}
             </div>
           {:else}
-            <span class="field-hint">未指定时将自动包含全部在线设备。</span>
+            <span class="field-hint">{t("inspector.itemsEmptyHint")}</span>
           {/if}
 
           {#if unselectedPoolItems.length > 0 && items.length < MAX_ITEMS}
@@ -585,7 +591,7 @@
                 <button
                   type="button"
                   class="add-chip"
-                  title="添加到列表：{dev.raw}"
+                  title={t("inspector.addItemTitle", { name: dev.raw })}
                   onclick={() => addItem(dev.id)}
                 >
                   <Icon name="plus" size="xs" />
@@ -600,7 +606,7 @@
       <!-- Note text -->
       {#if kind === "note"}
         <label class="field">
-          <span class="field__label">文字内容</span>
+          <span class="field__label">{t("inspector.noteText")}</span>
           <textarea
             class="textarea"
             maxlength="500"
@@ -613,13 +619,17 @@
       <!-- Icon picker -->
       <div class="field">
         <div class="field__row">
-          <span class="field__label">图标</span>
+          <span class="field__label">{t("inspector.icon")}</span>
           <button
             type="button"
             class="link-btn"
             onclick={() => (iconPickerOpen = !iconPickerOpen)}
           >
-            {iconPickerOpen ? "收起" : iconOverride ? "更改图标" : "选择图标"}
+            {iconPickerOpen
+              ? t("inspector.collapse")
+              : iconOverride
+                ? t("inspector.changeIcon")
+                : t("inspector.chooseIcon")}
           </button>
         </div>
 
@@ -628,18 +638,18 @@
             <button
               type="button"
               class={["icon-cell", { "is-selected": iconOverride === "" }]}
-              title="自动默认图标"
+              title={t("inspector.autoIconTitle")}
               aria-pressed={iconOverride === ""}
               onclick={() => handleIconSelect("")}
             >
-              <span class="icon-cell__auto">自动</span>
+              <span class="icon-cell__auto">{t("common.auto")}</span>
             </button>
             {#each ICON_PICKER_OPTIONS as opt (opt.key)}
               <button
                 type="button"
                 class={["icon-cell", { "is-selected": iconOverride === opt.key }]}
-                title={opt.label}
-                aria-label={opt.label}
+                title={t(opt.labelKey)}
+                aria-label={t(opt.labelKey)}
                 aria-pressed={iconOverride === opt.key}
                 onclick={() => handleIconSelect(opt.key)}
               >
@@ -652,21 +662,25 @@
             <span class="icon-preview-box">
               <Icon name={iconOverride || kind} size="sm" />
             </span>
-            <span class="field-hint">{iconOverride ? iconOverride : "跟随控件默认图标"}</span>
+            <span class="field-hint">
+              {selectedIconOption
+                ? t(selectedIconOption.labelKey)
+                : iconOverride || t("inspector.autoIconHint")}
+            </span>
           </div>
         {/if}
       </div>
 
       <!-- Accent -->
       <div class="field">
-        <span class="field__label">强调色</span>
+        <span class="field__label">{t("inspector.accent")}</span>
         <div class="swatch-row">
           {#each ACCENT_OPTIONS as opt (opt.key)}
             <button
               type="button"
               class={["swatch", { "is-selected": accent === opt.key }]}
-              title={opt.label}
-              aria-label={opt.label}
+              title={t(opt.labelKey)}
+              aria-label={t(opt.labelKey)}
               aria-pressed={accent === opt.key}
               onclick={() => handleAccentSelect(opt.key)}
             >
@@ -685,7 +699,7 @@
           aria-checked={showLabel}
           onclick={handleToggleShowLabel}
         >
-          <span>显示名称</span>
+          <span>{t("inspector.showLabel")}</span>
           <span class="switch" data-checked={showLabel} aria-hidden="true"></span>
         </button>
 
@@ -697,7 +711,7 @@
             aria-checked={showValue}
             onclick={handleToggleShowValue}
           >
-            <span>显示数值</span>
+            <span>{t("inspector.showValue")}</span>
             <span class="switch" data-checked={showValue} aria-hidden="true"></span>
           </button>
         {/if}
@@ -705,7 +719,9 @@
 
       <!-- Size presets + fine steppers -->
       <div class="field">
-        <span class="field__label">尺寸（当前 {widget.Width}×{widget.Height}）</span>
+        <span class="field__label">
+          {t("inspector.sizeLabel", { w: widget.Width, h: widget.Height })}
+        </span>
         <div class="preset-sizes">
           {#each sizePresets as p (p.label)}
             <button
@@ -725,49 +741,49 @@
           <button
             type="button"
             class="size-btn"
-            aria-label="减小宽度"
+            aria-label={t("inspector.shrinkWidth")}
             disabled={widget.Width <= 1}
             onclick={() => handleResizeDelta(-1, 0)}
           >
-            宽 −
+            {t("inspector.widthMinus")}
           </button>
           <button
             type="button"
             class="size-btn"
-            aria-label="增加宽度"
+            aria-label={t("inspector.growWidth")}
             disabled={widget.X + widget.Width >= columns}
             onclick={() => handleResizeDelta(1, 0)}
           >
-            宽 +
+            {t("inspector.widthPlus")}
           </button>
           <button
             type="button"
             class="size-btn"
-            aria-label="减小高度"
+            aria-label={t("inspector.shrinkHeight")}
             disabled={widget.Height <= 1}
             onclick={() => handleResizeDelta(0, -1)}
           >
-            高 −
+            {t("inspector.heightMinus")}
           </button>
           <button
             type="button"
             class="size-btn"
-            aria-label="增加高度"
+            aria-label={t("inspector.growHeight")}
             disabled={widget.Height >= MAX_WIDGET_HEIGHT || widget.Y + widget.Height >= MAX_ROWS}
             onclick={() => handleResizeDelta(0, 1)}
           >
-            高 +
+            {t("inspector.heightPlus")}
           </button>
         </div>
       </div>
 
       <!-- Coordinates -->
       <details class="coord-details">
-        <summary>网格坐标（列 {widget.X}，行 {widget.Y}）</summary>
+        <summary>{t("inspector.gridCoords", { x: widget.X, y: widget.Y })}</summary>
         <form class="coord-form" onsubmit={handleApplyCoords}>
           <div class="coord-grid">
             <label class="field">
-              <span class="field__label">列 X</span>
+              <span class="field__label">{t("inspector.colX")}</span>
               <input
                 class="input"
                 type="number"
@@ -777,7 +793,7 @@
               />
             </label>
             <label class="field">
-              <span class="field__label">行 Y</span>
+              <span class="field__label">{t("inspector.rowY")}</span>
               <input
                 class="input"
                 type="number"
@@ -787,7 +803,7 @@
               />
             </label>
           </div>
-          <button type="submit" class="btn coord-apply">移动到此坐标</button>
+          <button type="submit" class="btn coord-apply">{t("inspector.moveToCoords")}</button>
         </form>
       </details>
 
@@ -801,7 +817,7 @@
         onclick={() => widget && onRemoveWidget(widget.Id)}
       >
         <Icon name="trash" size="sm" />
-        <span>移除控件</span>
+        <span>{t("inspector.removeControl")}</span>
       </button>
     </div>
   {/if}

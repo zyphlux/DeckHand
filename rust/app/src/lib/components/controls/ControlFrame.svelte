@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { DeckWidget } from "$lib/api/types";
-  import { getKindMeta } from "$lib/deck/rules";
+  import { getKindLabel, getKindMeta } from "$lib/deck/rules";
+  import { t } from "$lib/i18n/index.svelte";
 
   interface Props {
     widget: DeckWidget;
@@ -100,7 +101,9 @@
     role="button"
     tabindex="0"
     aria-pressed={selected}
-    aria-label="选择控件：{ariaLabel || widget.Title || meta.label}"
+    aria-label={t("deck.selectControlAria", {
+      name: ariaLabel || widget.Title || getKindLabel(widget.Kind),
+    })}
     onclick={handleEditClick}
     onkeydown={handleEditKeyDown}
     onpointerdown={handleMovePointerDown}
@@ -111,7 +114,7 @@
 
     <div
       class="ctrl__resize-zone"
-      title="拖动调整大小"
+      title={t("deck.dragResizeTitle")}
       aria-hidden="true"
       onpointerdown={handleResizePointerDown}
     >
@@ -233,7 +236,7 @@
   }
 
   .ctrl--interactive.is-active:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--ctrl-solid) 88%, #ffffff 12%);
+    filter: brightness(1.06);
     border-color: var(--ctrl-solid);
   }
 

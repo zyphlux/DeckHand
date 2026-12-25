@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { DeckPage } from "$lib/api/types";
+  import { t } from "$lib/i18n/index.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -43,14 +44,14 @@
 </script>
 
 <div class={["page-strip", { "is-dots-only": dotsOnly }]}>
-  <nav class="page-tabs" aria-label="控制页">
+  <nav class="page-tabs" aria-label={t("header.pagesAria")}>
     {#each pageItems as { page, active, isHome } (page.Id)}
       <button
         type="button"
         class={["page-tab", { "is-active": active }]}
         aria-pressed={active}
-        aria-label={isHome ? `${page.Name}（主页）` : page.Name}
-        title={isHome ? `${page.Name}（主页）` : page.Name}
+        aria-label={isHome ? t("header.homeSuffix", { name: page.Name }) : page.Name}
+        title={isHome ? t("header.homeSuffix", { name: page.Name }) : page.Name}
         onclick={() => selectById(page.Id)}
       >
         <span class="page-tab__dot" aria-hidden="true"></span>
@@ -63,8 +64,8 @@
     <button
       type="button"
       class="header-icon-btn"
-      title="新建页面"
-      aria-label="新建页面"
+      title={t("header.newPage")}
+      aria-label={t("header.newPage")}
       onclick={() => onAddPage?.()}
     >
       <Icon name="plus" size="sm" />
@@ -73,8 +74,8 @@
     <button
       type="button"
       class="header-icon-btn"
-      title="页面设置与排序"
-      aria-label="页面设置与排序"
+      title={t("header.pageSettingsOrder")}
+      aria-label={t("header.pageSettingsOrder")}
       onclick={() => onOpenPageSettings?.()}
     >
       <Icon name="settings" size="sm" />

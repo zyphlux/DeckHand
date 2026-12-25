@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { DeviceState } from "$lib/api/types";
+  import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
@@ -24,13 +25,16 @@
     try {
       if (isConnected) {
         await appStore.sendCommand("bluetooth.disconnect");
-        appStore.showToast(`已断开 ${name}`);
+        appStore.showToast(t("studio.phones.disconnectedToast", { name }));
       } else {
         await appStore.sendCommand("bluetooth.connect", id);
-        appStore.showToast(`已连接 ${name}`);
+        appStore.showToast(t("studio.phones.connectedToast", { name }));
       }
     } catch (err) {
-      appStore.showToast(err instanceof Error ? err.message : "蓝牙操作失败", true);
+      appStore.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("studio.phones.btFailed"),
+        true
+      );
     } finally {
       busy = false;
     }
@@ -44,40 +48,40 @@
         <span class="panel__icon panel__icon--sage">
           <Icon name="bluetooth" />
         </span>
-        <h2 class="panel__title">蓝牙音频接收</h2>
+        <h2 class="panel__title">{t("studio.phones.receiverTitle")}</h2>
       </div>
       <span class={["tag", { "tag--sage": linked }]}>
-        {linked ? "音频通道已连接" : "等待连接"}
+        {linked ? t("studio.phones.audioConnected") : t("studio.phones.waitingConnection")}
       </span>
     </div>
 
     <div class={["signal-path", { "is-linked": linked }]} aria-hidden="true">
       <div class="signal-node">
         <Icon name="phone" size="lg" />
-        <span>手机</span>
+        <span>{t("studio.phones.phone")}</span>
       </div>
       <div class="signal-wire">
         <span class="signal-wire__line"></span>
       </div>
       <div class="signal-node">
         <Icon name="pc" size="lg" />
-        <span>这台电脑</span>
+        <span>{t("studio.phones.thisPc")}</span>
       </div>
     </div>
 
     <p class="panel__prose">
-      建立蓝牙音频接收通道后，在手机上播放的音乐或播客将通过这台电脑的默认音频设备输出。
+      {t("studio.phones.receiverDesc")}
     </p>
 
     {#if devices.BluetoothError}
       <div class="advisory advisory--danger" role="alert">
         <Icon name="alert" size="sm" />
-        <span>{devices.BluetoothError}</span>
+        <span>{hostError(null, devices.BluetoothError)}</span>
       </div>
     {/if}
 
     {#if devices.Bluetooth.length === 0}
-      <p class="notice-inline">未发现可接收音频的手机。请先在 Windows 蓝牙设置中完成配对。</p>
+      <p class="notice-inline">{t("studio.phones.noneFound")}</p>
     {/if}
   </article>
 
@@ -91,12 +95,12 @@
           <h2 class="panel__title">{phone.Name}</h2>
         </div>
         <span class={["tag", { "tag--sage": connected }]}>
-          {connected ? "已连接" : "已配对"}
+          {connected ? t("studio.phones.connected") : t("studio.phones.paired")}
         </span>
       </div>
 
       <p class="panel__prose">
-        {connected ? "音频通道已建立，可从手机直接播放声音。" : "点按建立蓝牙音频接收通道。"}
+        {connected ? t("studio.phones.connectedDesc") : t("studio.phones.disconnectedDesc")}
       </p>
 
       <div class="action-bar">
@@ -107,7 +111,13 @@
           onclick={() => void togglePhone(phone.Id, connected, phone.Name)}
         >
           <Icon name={connected ? "close" : "bluetooth"} size="sm" />
-          <span>{connected ? "断开音频" : linked ? "切换到此手机" : "连接音频"}</span>
+          <span>
+            {connected
+              ? t("studio.phones.disconnectAudio")
+              : linked
+                ? t("studio.phones.switchToPhone")
+                : t("studio.phones.connectAudio")}
+          </span>
         </button>
 
         <button
@@ -116,7 +126,7 @@
           onclick={() => void appStore.pinToDeck("bluetooth", phone.Id, phone.Name)}
         >
           <Icon name="pin" size="sm" />
-          <span>固定到控制面</span>
+          <span>{t("common.pinToDeck")}</span>
         </button>
       </div>
     </article>
@@ -128,11 +138,11 @@
         <span class="panel__icon">
           <Icon name="sync" />
         </span>
-        <h2 class="panel__title">局域网遥控</h2>
+        <h2 class="panel__title">{t("studio.phones.lanRemoteTitle")}</h2>
       </div>
-      <span class="tag">即将推出</span>
+      <span class="tag">{t("studio.phones.comingSoon")}</span>
     </div>
-    <p class="panel__prose">手机浏览器遥控界面将在后续版本提供，无需与蓝牙音频同时使用。</p>
+    <p class="panel__prose">{t("studio.phones.lanRemoteDesc")}</p>
   </article>
 </div>
 

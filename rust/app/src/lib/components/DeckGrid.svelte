@@ -11,6 +11,7 @@
     MAX_ROWS,
     MAX_WIDGET_HEIGHT,
   } from "$lib/deck/rules";
+  import { t } from "$lib/i18n/index.svelte";
   import ControlRenderer from "./controls/ControlRenderer.svelte";
 
   interface Props {
@@ -192,8 +193,8 @@
       if (!current.valid) {
         onReject?.(
           current.mode === "move"
-            ? "控件位置重叠，请移动到空白位置。"
-            : "控件位置重叠，无法调整到此尺寸。"
+            ? t("deck.overlapMove")
+            : t("deck.overlapResize")
         );
         return;
       }
@@ -281,7 +282,7 @@
     ]}
     style="--deck-cols: {columns}"
     role="region"
-    aria-label="控制面板"
+    aria-label={t("header.panelAria")}
     ondragover={handleDragOver}
     ondragleave={handleDragLeave}
     ondrop={handleDrop}
@@ -301,7 +302,7 @@
         aria-hidden="true"
       >
         <span class="drag-ghost__label">
-          {drag.valid ? `${drag.targetW}×${drag.targetH}` : "位置重叠"}
+          {drag.valid ? `${drag.targetW}×${drag.targetH}` : t("deck.overlapShort")}
         </span>
       </div>
     {/if}
@@ -325,11 +326,9 @@
 
 {#if page.Widgets.length === 0}
   <div class="empty-page">
-    <p class="empty-page__title">{editing ? "空白控制页" : "这一页还没有控件"}</p>
+    <p class="empty-page__title">{editing ? t("deck.emptyEditTitle") : t("deck.emptyViewTitle")}</p>
     <p class="empty-page__desc">
-      {editing
-        ? "从下方控件库点按添加，或拖入网格空位。"
-        : "点右上角编辑图标，添加音量、亮度或快捷开关。"}
+      {editing ? t("deck.emptyEditDesc") : t("deck.emptyViewDesc")}
     </p>
   </div>
 {/if}

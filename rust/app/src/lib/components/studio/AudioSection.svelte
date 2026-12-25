@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { DeviceState } from "$lib/api/types";
+  import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Fader from "$lib/components/Fader.svelte";
   import Icon from "$lib/icons/Icon.svelte";
@@ -25,7 +26,10 @@
       await fn();
       if (successToast) appStore.showToast(successToast);
     } catch (err) {
-      appStore.showToast(err instanceof Error ? err.message : "操作失败", true);
+      appStore.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("errors.operationFailed"),
+        true
+      );
     } finally {
       busy = false;
     }
@@ -34,13 +38,13 @@
   async function selectOutput(id: string): Promise<void> {
     await runAction(async () => {
       await appStore.sendCommand("audio.output.set", id);
-    }, "默认输出已切换");
+    }, t("studio.audio.outputSwitched"));
   }
 
   async function selectInput(id: string): Promise<void> {
     await runAction(async () => {
       await appStore.sendCommand("audio.input.set", id);
-    }, "默认麦克风已切换");
+    }, t("studio.audio.micSwitched"));
   }
 
   async function toggleOutputMute(): Promise<void> {
@@ -73,23 +77,23 @@
         <span class="panel__icon panel__icon--accent">
           <Icon name="output-volume" />
         </span>
-        <h2 class="panel__title">音频输出</h2>
+        <h2 class="panel__title">{t("studio.audio.outputTitle")}</h2>
       </div>
       {#if audio.Muted}
-        <span class="tag tag--danger">已静音</span>
+        <span class="tag tag--danger">{t("studio.audio.muted")}</span>
       {:else}
-        <span class="tag tag--accent">默认通道</span>
+        <span class="tag tag--accent">{t("studio.audio.defaultChannel")}</span>
       {/if}
     </div>
 
     {#if audio.Error}
       <div class="advisory advisory--danger" role="alert">
         <Icon name="alert" size="sm" />
-        <span>{audio.Error}</span>
+        <span>{hostError(null, audio.Error)}</span>
       </div>
     {/if}
 
-    <div class="device-list" role="radiogroup" aria-label="音频输出设备">
+    <div class="device-list" role="radiogroup" aria-label={t("studio.audio.outputDevicesAria")}>
       {#each audio.Devices as dev (dev.Id)}
         <div class="device-row">
           <button
@@ -105,7 +109,7 @@
             <span class="device-radio" aria-hidden="true"></span>
             <span class="device-name">{dev.Name}</span>
             {#if dev.IsDefault}
-              <span class="tag tag--accent">当前</span>
+              <span class="tag tag--accent">{t("studio.audio.current")}</span>
             {/if}
           </button>
 
@@ -113,8 +117,8 @@
             <button
               type="button"
               class="btn btn--ghost btn--icon"
-              title="固定到控制面"
-              aria-label="将 {dev.Name} 固定到控制面"
+              title={t("common.pinToDeck")}
+              aria-label={t("common.pinNamedToDeck", { name: dev.Name })}
               onclick={() => void appStore.pinToDeck("audio-device", dev.Id, dev.Name)}
             >
               <Icon name="pin" size="sm" />
@@ -127,11 +131,11 @@
     {#if defaultOut && !audio.Error}
       <div class="fader-block">
         <div class="fader-block__label">
-          <span>主音量</span>
+          <span>{t("studio.audio.masterVolume")}</span>
           <span class="fader-block__device">{defaultOut.Name}</span>
         </div>
         <Fader
-          label="主音量"
+          label={t("studio.audio.masterVolume")}
           value={Math.round(audio.Volume * 100)}
           color="accent"
           muted={audio.Muted}
@@ -147,31 +151,31 @@
           onclick={() => void toggleOutputMute()}
         >
           <Icon name={audio.Muted ? "output-volume" : "mute"} size="sm" />
-          <span>{audio.Muted ? "取消输出静音" : "输出静音"}</span>
+          <span>{audio.Muted ? t("studio.audio.unmuteOutput") : t("studio.audio.muteOutput")}</span>
         </button>
 
         <button
           type="button"
           class="btn btn--ghost"
-          onclick={() => void appStore.pinToDeck("output-volume", null, "输出音量")}
+          onclick={() => void appStore.pinToDeck("output-volume", null, t("kinds.output-volume.label"))}
         >
           <Icon name="pin" size="sm" />
-          <span>固定主音量</span>
+          <span>{t("studio.audio.pinMasterVolume")}</span>
         </button>
 
         {#if audio.Devices.length >= 2}
           <button
             type="button"
             class="btn btn--ghost"
-            onclick={() => void appStore.pinToDeck("audio-cycle", null, "循环输出")}
+            onclick={() => void appStore.pinToDeck("audio-cycle", null, t("kinds.audio-cycle.label"))}
           >
             <Icon name="audio-cycle" size="sm" />
-            <span>固定循环输出</span>
+            <span>{t("studio.audio.pinCycleOutput")}</span>
           </button>
         {/if}
       </div>
     {:else}
-      <p class="notice-inline">当前没有可控制的默认输出设备。</p>
+      <p class="notice-inline">{t("studio.audio.noDefaultOutput")}</p>
     {/if}
   </article>
 
@@ -182,28 +186,28 @@
         <span class="panel__icon panel__icon--sage">
           <Icon name="input-volume" />
         </span>
-        <h2 class="panel__title">麦克风</h2>
+        <h2 class="panel__title">{t("studio.audio.micTitle")}</h2>
       </div>
       {#if !input || !defaultMic}
-        <span class="tag">无设备</span>
+        <span class="tag">{t("studio.audio.noDevice")}</span>
       {:else if input.Muted}
-        <span class="tag tag--danger">已静音</span>
+        <span class="tag tag--danger">{t("studio.audio.muted")}</span>
       {:else}
-        <span class="tag tag--sage">收音中</span>
+        <span class="tag tag--sage">{t("studio.audio.active")}</span>
       {/if}
     </div>
 
     {#if !input}
-      <p class="panel__prose">当前主机未报告麦克风输入设备。</p>
+      <p class="panel__prose">{t("studio.audio.noMicReported")}</p>
     {:else}
       {#if input.Error}
         <div class="advisory advisory--danger" role="alert">
           <Icon name="alert" size="sm" />
-          <span>{input.Error}</span>
+          <span>{hostError(null, input.Error)}</span>
         </div>
       {/if}
 
-      <div class="device-list" role="radiogroup" aria-label="麦克风输入设备">
+      <div class="device-list" role="radiogroup" aria-label={t("studio.audio.micDevicesAria")}>
         {#each input.Devices as dev (dev.Id)}
           <div class="device-row">
             <button
@@ -219,7 +223,7 @@
               <span class="device-radio" aria-hidden="true"></span>
               <span class="device-name">{dev.Name}</span>
               {#if dev.IsDefault}
-                <span class="tag tag--sage">当前</span>
+                <span class="tag tag--sage">{t("studio.audio.current")}</span>
               {/if}
             </button>
           </div>
@@ -229,11 +233,11 @@
       {#if defaultMic && !input.Error}
         <div class="fader-block">
           <div class="fader-block__label">
-            <span>输入音量</span>
+            <span>{t("studio.audio.inputVolume")}</span>
             <span class="fader-block__device">{defaultMic.Name}</span>
           </div>
           <Fader
-            label="输入音量"
+            label={t("studio.audio.inputVolume")}
             value={Math.round(input.Volume * 100)}
             color="sage"
             muted={input.Muted}
@@ -249,16 +253,16 @@
             onclick={() => void toggleInputMute()}
           >
             <Icon name={input.Muted ? "input-volume" : "mic-off"} size="sm" />
-            <span>{input.Muted ? "取消麦克风静音" : "麦克风静音"}</span>
+            <span>{input.Muted ? t("studio.audio.unmuteMic") : t("studio.audio.muteMic")}</span>
           </button>
 
           <button
             type="button"
             class="btn btn--ghost"
-            onclick={() => void appStore.pinToDeck("input-volume", null, "麦克风")}
+            onclick={() => void appStore.pinToDeck("input-volume", null, t("kinds.input-volume.label"))}
           >
             <Icon name="pin" size="sm" />
-            <span>固定到控制面</span>
+            <span>{t("common.pinToDeck")}</span>
           </button>
         </div>
       {/if}
@@ -272,21 +276,23 @@
         <span class="panel__icon panel__icon--sage">
           <Icon name="sync" />
         </span>
-        <h2 class="panel__title">通信设备跟随</h2>
+        <h2 class="panel__title">{t("studio.audio.commsTitle")}</h2>
       </div>
       {#if comms}
         <span class={["tag", { "tag--sage": comms.Output || comms.Input }]}>
-          {comms.Output || comms.Input ? "同步已启用" : "未启用"}
+          {comms.Output || comms.Input
+            ? t("studio.audio.syncEnabled")
+            : t("studio.audio.syncDisabled")}
         </span>
       {/if}
     </div>
 
     <p class="panel__prose">
-      Discord、Teams 等语音软件选用「默认」时，使用的是 Windows 的默认通信设备。开启后，无论在 DeckHand 还是任务栏切换设备，通信设备都会自动同步。
+      {t("studio.audio.commsDesc")}
     </p>
 
     {#if !comms}
-      <p class="notice-inline">当前主机实例未运行通信设备同步。</p>
+      <p class="notice-inline">{t("studio.audio.commsUnavailable")}</p>
     {:else}
       <div class="sync-list">
         <button
@@ -298,9 +304,9 @@
           onclick={() => void toggleComms("output")}
         >
           <div class="sync-row__info">
-            <span class="sync-row__title">播放：通信设备跟随默认输出</span>
+            <span class="sync-row__title">{t("studio.audio.commsOutputTitle")}</span>
             <span class="sync-row__sub">
-              当前通信设备：{comms.OutputDevice ?? "未知"}
+              {t("studio.audio.commsCurrent", { name: comms.OutputDevice ?? t("common.unknown") })}
             </span>
           </div>
           <span class="switch" data-checked={comms.Output} aria-hidden="true"></span>
@@ -315,9 +321,9 @@
           onclick={() => void toggleComms("input")}
         >
           <div class="sync-row__info">
-            <span class="sync-row__title">录音：通信麦克风跟随默认麦克风</span>
+            <span class="sync-row__title">{t("studio.audio.commsInputTitle")}</span>
             <span class="sync-row__sub">
-              当前通信设备：{comms.InputDevice ?? "未知"}
+              {t("studio.audio.commsCurrent", { name: comms.InputDevice ?? t("common.unknown") })}
             </span>
           </div>
           <span class="switch" data-checked={comms.Input} aria-hidden="true"></span>
@@ -327,7 +333,7 @@
       {#if comms.Error}
         <div class="advisory advisory--danger" role="alert">
           <Icon name="alert" size="sm" />
-          <span>{comms.Error}</span>
+          <span>{hostError(null, comms.Error)}</span>
         </div>
       {/if}
 
@@ -337,7 +343,7 @@
             <Icon name="alert" size="sm" />
           </span>
           <span>
-            检测到 CommunicationDeviceSwitcherService 仍已安装。它与此处的通信跟随功能相同，确认运行正常后可在「应用和功能」中卸载。
+            {t("studio.audio.commsExternalWarning")}
           </span>
         </div>
       {/if}

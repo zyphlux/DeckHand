@@ -225,3 +225,17 @@ export interface DeckProfile {
   Columns: number;
   Pages: DeckPage[];
 }
+
+export type UiLanguageSetting = "zh-CN" | "en" | null;
+export type UiLocale = "zh-CN" | "en";
+export type UiThemeSetting = "dark" | "light" | null;
+
+export interface UiSettings {
+  Version: number;
+  Language: UiLanguageSetting;
+  Theme: UiThemeSetting;
+}
+
+export interface UiSettingsView extends UiSettings {
+  EffectiveLanguage: UiLocale;
+}

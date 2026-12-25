@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { DeckWidget, MetricsSnapshot } from "$lib/api/types";
+  import { formatDateShort, formatTimeShort, t } from "$lib/i18n/index.svelte";
   import ControlFrame from "./ControlFrame.svelte";
 
   interface Props {
@@ -26,19 +27,11 @@
     onStartResize,
   }: Props = $props();
 
-  const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-
   const showLabel = $derived(widget.ShowLabel !== false);
   const showValue = $derived(widget.ShowValue !== false);
 
-  const timeText = $derived.by(() => {
-    const hh = String(now.getHours()).padStart(2, "0");
-    const mm = String(now.getMinutes()).padStart(2, "0");
-    return `${hh}:${mm}`;
-  });
-  const dateText = $derived(
-    `${now.getMonth() + 1}/${now.getDate()} ${WEEKDAYS[now.getDay()] ?? ""}`
-  );
+  const timeText = $derived(formatTimeShort(now));
+  const dateText = $derived(formatDateShort(now));
 
   const cpuPct = $derived(
     metrics?.CpuPercent !== null && metrics?.CpuPercent !== undefined
@@ -59,7 +52,10 @@
   {widget}
   {editing}
   {selected}
-  ariaLabel={widget.Title.trim() || (widget.Kind === "clock" ? "时钟" : "系统负载")}
+  ariaLabel={
+    widget.Title.trim() ||
+    (widget.Kind === "clock" ? t("kinds.clock.label") : t("kinds.performance.label"))
+  }
   {onSelect}
   {onStartMove}
   {onStartResize}
@@ -78,7 +74,7 @@
       {:else}
         <div class="bar-row">
           {#if showLabel}
-            <span class="bar-label">CPU</span>
+            <span class="bar-label">{t("controls.stat.cpu")}</span>
           {/if}
           <div class="bar-track" aria-hidden="true">
             <div class="bar-fill bar-fill--cpu" style="width: {cpuPct ?? 0}%"></div>
@@ -90,7 +86,7 @@
 
         <div class="bar-row">
           {#if showLabel}
-            <span class="bar-label">内存</span>
+            <span class="bar-label">{t("controls.stat.ram")}</span>
           {/if}
           <div class="bar-track" aria-hidden="true">
             <div class="bar-fill bar-fill--mem" style="width: {memPct}%"></div>
@@ -130,7 +126,10 @@
     font-size: 11px;
     color: var(--text-muted);
     line-height: 1.15;
+    max-width: 100%;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .stat-perf {
@@ -152,10 +151,13 @@
   }
 
   .bar-label {
-    width: 26px;
+    width: 30px;
     font-size: 11px;
     font-weight: 500;
     color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     flex-shrink: 0;
   }
 

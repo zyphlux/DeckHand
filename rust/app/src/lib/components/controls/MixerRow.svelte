@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { AppAudioItem } from "$lib/api/types";
+  import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
@@ -85,7 +86,12 @@
     } catch (err) {
       if (!destroyed && revision === version) {
         displayValue = confirmed;
-        appStore.showToast(err instanceof Error ? err.message : "音量写入失败", true);
+        appStore.showToast(
+          err instanceof Error
+            ? hostError(null, err.message)
+            : t("controls.mixer.volumeWriteFailed"),
+          true
+        );
       }
     } finally {
       executing = false;
@@ -166,7 +172,12 @@
     try {
       await appStore.sendCommand("audio.app.mute.set", app.Id, app.Muted ? 0 : 1);
     } catch (err) {
-      appStore.showToast(err instanceof Error ? err.message : "静音切换失败", true);
+      appStore.showToast(
+        err instanceof Error
+          ? hostError(null, err.message)
+          : t("controls.slider.muteToggleFailed"),
+        true
+      );
     } finally {
       muteBusy = false;
     }
@@ -177,8 +188,16 @@
   <button
     type="button"
     class={["mixer-mute", { "is-muted": app.Muted }]}
-    title={app.Muted ? `取消静音 ${app.Name}` : `静音 ${app.Name}`}
-    aria-label={app.Muted ? `取消静音 ${app.Name}` : `静音 ${app.Name}`}
+    title={
+      app.Muted
+        ? t("controls.slider.unmuteNamed", { name: app.Name })
+        : t("controls.slider.muteNamed", { name: app.Name })
+    }
+    aria-label={
+      app.Muted
+        ? t("controls.slider.unmuteNamed", { name: app.Name })
+        : t("controls.slider.muteNamed", { name: app.Name })
+    }
     aria-pressed={app.Muted}
     disabled={disabled || muteBusy}
     tabindex={disabled ? -1 : 0}
@@ -195,7 +214,7 @@
       style="--val: {displayValue}"
       role="slider"
       tabindex={disabled ? -1 : 0}
-      aria-label="{app.Name} 音量"
+      aria-label={t("controls.mixer.appVolumeAria", { name: app.Name })}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={displayValue}

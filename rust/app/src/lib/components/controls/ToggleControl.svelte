@@ -7,6 +7,7 @@
     resolveWidgetTitle,
     shortName,
   } from "$lib/deck/rules";
+  import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import ControlFrame from "./ControlFrame.svelte";
@@ -38,7 +39,7 @@
 
     if (kind === "audio-device") {
       const dev = devices.Audio.Devices.find((d) => d.Id === widget.Target) ?? null;
-      const autoName = dev ? shortName(dev.Name) : "音频输出";
+      const autoName = dev ? shortName(dev.Name) : t("controls.toggle.audioOutput");
       const label = resolveWidgetTitle(widget, autoName, dev?.Name);
       const active = Boolean(dev?.IsDefault);
       return {
@@ -46,7 +47,7 @@
         icon: widget.Icon || "audio-device",
         active,
         disabled: !dev,
-        tooltip: dev ? dev.Name : "设备未选择或已离线",
+        tooltip: dev ? dev.Name : t("controls.toggle.deviceOffline"),
         run: async () => {
           if (!dev || dev.IsDefault) return;
           await appStore.sendCommand("audio.output.set", dev.Id);
@@ -57,7 +58,7 @@
     if (kind === "audio-cycle") {
       const ring = cycleSet(devices.Audio, widget.Target, widget.Items);
       const current = ring.find((d) => d.IsDefault);
-      const autoName = current ? shortName(current.Name) : "循环输出";
+      const autoName = current ? shortName(current.Name) : t("kinds.audio-cycle.label");
       const label = resolveWidgetTitle(widget, autoName, current?.Name);
       const upcoming = ring.length >= 2 ? nextInCycle(ring, current) : null;
       const disabled = Boolean(devices.Audio.Error) || ring.length < 2;
@@ -66,7 +67,9 @@
         icon: widget.Icon || "audio-cycle",
         active: Boolean(current) && !disabled,
         disabled,
-        tooltip: upcoming ? `切换到 ${shortName(upcoming.Name)}` : "循环输出",
+        tooltip: upcoming
+          ? t("controls.toggle.switchTo", { name: shortName(upcoming.Name) })
+          : t("kinds.audio-cycle.label"),
         run: async () => {
           const latestAudio = appStore.devices?.Audio ?? devices.Audio;
           const latestRing = cycleSet(latestAudio, widget.Target, widget.Items);
@@ -79,7 +82,7 @@
 
     if (kind === "bluetooth") {
       const phone = devices.Bluetooth.find((b) => b.Id === widget.Target) ?? null;
-      const autoName = phone ? shortName(phone.Name) : "蓝牙音频";
+      const autoName = phone ? shortName(phone.Name) : t("kinds.bluetooth.label");
       const label = resolveWidgetTitle(widget, autoName, phone?.Name);
       const active = Boolean(phone && devices.ConnectedBluetoothId === phone.Id);
       return {
@@ -87,7 +90,7 @@
         icon: widget.Icon || "bluetooth",
         active,
         disabled: !phone,
-        tooltip: phone ? phone.Name : "手机未选择或已离线",
+        tooltip: phone ? phone.Name : t("controls.toggle.phoneOffline"),
         run: async () => {
           if (!phone) return;
           if (active) {
@@ -116,9 +119,9 @@
         active,
         disabled: !disp || !supported,
         tooltip: !disp
-          ? "显示器离线"
+          ? t("controls.slider.displayOffline")
           : !supported
-            ? `${disp.Name} 不支持 HDR`
+            ? t("controls.toggle.hdrUnsupported", { name: disp.Name })
             : `${disp.Name} · ${active ? "HDR" : "SDR"}`,
         run: async () => {
           if (!disp || !supported) return;
@@ -129,13 +132,13 @@
 
     // keep-awake
     const active = Boolean(devices.KeepAwake);
-    const label = resolveWidgetTitle(widget, "保持唤醒");
+    const label = resolveWidgetTitle(widget, t("kinds.keep-awake.label"));
     return {
       label,
       icon: widget.Icon || "keep-awake",
       active,
       disabled: false,
-      tooltip: active ? "已保持唤醒" : "保持唤醒",
+      tooltip: active ? t("controls.toggle.keepAwakeActive") : t("kinds.keep-awake.label"),
       run: async () => {
         await appStore.sendCommand("system.awake.set", null, active ? 0 : 1);
       },
@@ -151,7 +154,10 @@
     try {
       await model.run();
     } catch (err) {
-      appStore.showToast(err instanceof Error ? err.message : "切换失败", true);
+      appStore.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("controls.toggle.toggleFailed"),
+        true
+      );
     } finally {
       busy = false;
     }
@@ -219,6 +225,7 @@
     font-weight: 500;
     line-height: 1.15;
     color: var(--text-primary);
+    min-width: 0;
     max-width: 100%;
     white-space: nowrap;
     overflow: hidden;
@@ -231,5 +238,6 @@
 
   .toggle-body.is-active .toggle-label {
     color: var(--ctrl-on);
+    font-weight: 600;
   }
 </style>

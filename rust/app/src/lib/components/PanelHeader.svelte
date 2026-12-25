@@ -1,7 +1,8 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { openWindow, shouldUseMock } from "$lib/api/client";
-  import type { DeckPage } from "$lib/api/types";
+  import type { DeckPage, UiLanguageSetting } from "$lib/api/types";
+  import { formatTimeShort, hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import PageTabs from "./PageTabs.svelte";
@@ -46,12 +47,7 @@
   let menuOpen = $state(false);
   let aboutOpen = $state(false);
 
-  const timeText = $derived.by(() => {
-    const hh = String(now.getHours()).padStart(2, "0");
-    const mm = String(now.getMinutes()).padStart(2, "0");
-    return `${hh}:${mm}`;
-  });
-
+  const timeText = $derived(formatTimeShort(now));
   const isOffline = $derived(!appStore.connected && !appStore.loading);
 
   function handleWindowKeyDown(e: KeyboardEvent): void {
@@ -65,7 +61,9 @@
     if (shouldUseMock()) {
       void goto("/studio");
     } else {
-      void openWindow("studio").catch((err) => appStore.showToast(err.message, true));
+      void openWindow("studio").catch((err) =>
+        appStore.showToast(hostError(null, err instanceof Error ? err.message : undefined), true)
+      );
     }
   }
 
@@ -74,7 +72,9 @@
     if (shouldUseMock()) {
       void goto("/");
     } else {
-      void openWindow("main").catch((err) => appStore.showToast(err.message, true));
+      void openWindow("main").catch((err) =>
+        appStore.showToast(hostError(null, err instanceof Error ? err.message : undefined), true)
+      );
     }
   }
 
@@ -85,13 +85,20 @@
     } else if (shouldUseMock()) {
       void goto("/?edit=1");
     } else {
-      void openWindow("main").catch((err) => appStore.showToast(err.message, true));
+      void openWindow("main").catch((err) =>
+        appStore.showToast(hostError(null, err instanceof Error ? err.message : undefined), true)
+      );
     }
   }
 
   function handleToggleTheme(): void {
     menuOpen = false;
     appStore.toggleTheme();
+  }
+
+  function handleSetLanguage(pref: UiLanguageSetting): void {
+    menuOpen = false;
+    void appStore.setLanguage(pref);
   }
 
   function handleOpenAbout(): void {
@@ -124,21 +131,21 @@
         <button
           type="button"
           class="offline-chip"
-          title={appStore.hostError ?? "主机离线，点击重连"}
+          title={appStore.hostError ?? t("header.offlineTooltip")}
           onclick={() => void appStore.refreshState()}
         >
           <span class="offline-dot" aria-hidden="true"></span>
-          <span>离线</span>
+          <span>{t("common.offline")}</span>
         </button>
       {/if}
 
-      <span class="header-time tabular" aria-label="当前时间">{timeText}</span>
+      <span class="header-time tabular" aria-label={t("header.currentTime")}>{timeText}</span>
 
       <button
         type="button"
         class="header-btn"
-        title="编辑面板"
-        aria-label="编辑面板"
+        title={t("header.editPanel")}
+        aria-label={t("header.editPanel")}
         disabled={!appStore.deck}
         onclick={handleEditClick}
       >
@@ -149,8 +156,8 @@
         <button
           type="button"
           class={["header-btn", { "is-open": menuOpen }]}
-          title="更多"
-          aria-label="更多菜单"
+          title={t("header.more")}
+          aria-label={t("header.moreMenu")}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onclick={() => (menuOpen = !menuOpen)}
@@ -162,7 +169,7 @@
           <button
             type="button"
             class="menu-backdrop"
-            aria-label="关闭菜单"
+            aria-label={t("header.closeMenu")}
             onclick={() => (menuOpen = false)}
           ></button>
 
@@ -170,23 +177,64 @@
             {#if flyout}
               <button type="button" class="menu-item" role="menuitem" onclick={handleOpenMain}>
                 <Icon name="scene" size="sm" />
-                <span>主窗口</span>
+                <span>{t("header.mainWindow")}</span>
               </button>
             {/if}
 
             <button type="button" class="menu-item" role="menuitem" onclick={handleOpenStudio}>
               <Icon name="studio" size="sm" />
-              <span>工作室</span>
+              <span>{t("header.studio")}</span>
             </button>
 
             <button type="button" class="menu-item" role="menuitem" onclick={handleToggleTheme}>
               <Icon name={appStore.theme === "dark" ? "sun" : "moon"} size="sm" />
-              <span>主题：{appStore.theme === "dark" ? "深色" : "浅色"}</span>
+              <span>
+                {t("header.themeLabel", {
+                  mode: appStore.theme === "dark" ? t("header.themeDark") : t("header.themeLight"),
+                })}
+              </span>
             </button>
+
+            <div class="menu-divider" role="separator"></div>
+
+            <div class="menu-lang" role="group" aria-label={t("header.language")}>
+              <div class="menu-lang__head">
+                <Icon name="globe" size="sm" />
+                <span>{t("header.language")}</span>
+              </div>
+              <div class="menu-lang__choices">
+                <button
+                  type="button"
+                  class={["lang-btn", { "is-active": appStore.languagePref === "zh-CN" }]}
+                  aria-pressed={appStore.languagePref === "zh-CN"}
+                  onclick={() => handleSetLanguage("zh-CN")}
+                >
+                  中文
+                </button>
+                <button
+                  type="button"
+                  class={["lang-btn", { "is-active": appStore.languagePref === "en" }]}
+                  aria-pressed={appStore.languagePref === "en"}
+                  onclick={() => handleSetLanguage("en")}
+                >
+                  English
+                </button>
+                <button
+                  type="button"
+                  class={["lang-btn", { "is-active": appStore.languagePref === null }]}
+                  aria-pressed={appStore.languagePref === null}
+                  onclick={() => handleSetLanguage(null)}
+                >
+                  {t("header.languageSystem")}
+                </button>
+              </div>
+            </div>
+
+            <div class="menu-divider" role="separator"></div>
 
             <button type="button" class="menu-item" role="menuitem" onclick={handleOpenAbout}>
               <Icon name="info" size="sm" />
-              <span>关于</span>
+              <span>{t("header.about")}</span>
             </button>
           </div>
         {/if}
@@ -195,25 +243,25 @@
       <button
         type="button"
         class="edit-btn"
-        title="按当前顺序把所有控件重排为紧凑布局"
+        title={t("header.compactLayoutTitle")}
         onclick={() => onCompactRepack?.()}
       >
         <Icon name="compact" size="sm" />
-        <span class="hide-narrow">一键紧凑排列</span>
+        <span class="hide-narrow">{t("header.compactLayout")}</span>
       </button>
 
       <button
         type="button"
         class="header-btn inspector-toggle"
-        title="控件属性"
-        aria-label="打开控件属性"
+        title={t("header.inspector")}
+        aria-label={t("header.openInspector")}
         onclick={() => onToggleInspector?.()}
       >
         <Icon name="sliders" size="sm" />
       </button>
 
       <button type="button" class="edit-btn" onclick={() => onCancelEdit?.()}>
-        取消
+        {t("common.cancel")}
       </button>
 
       <button
@@ -222,7 +270,7 @@
         disabled={saving}
         onclick={() => onSaveEdit?.()}
       >
-        {saving ? "保存中…" : "保存"}
+        {saving ? t("common.saving") : t("common.save")}
       </button>
     {/if}
   </div>
@@ -294,6 +342,7 @@
     color: var(--text-muted);
     padding: 0 4px;
     user-select: none;
+    white-space: nowrap;
   }
 
   .header-btn {
@@ -379,7 +428,8 @@
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
-    min-width: 148px;
+    min-width: 212px;
+    max-width: calc(100vw - 20px);
     padding: 4px;
     border-radius: var(--radius-control);
     background: var(--bg-surface);
@@ -408,6 +458,67 @@
 
   .menu-item:hover {
     background: var(--bg-hover);
+  }
+
+  .menu-divider {
+    height: 1px;
+    margin: 3px 6px;
+    background: var(--border-subtle);
+  }
+
+  .menu-lang {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 5px 8px 6px;
+  }
+
+  .menu-lang__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--type-micro);
+    font-weight: 500;
+    color: var(--text-muted);
+    padding: 0 2px;
+  }
+
+  .menu-lang__choices {
+    display: flex;
+    align-items: stretch;
+    gap: 3px;
+    padding: 2px;
+    border-radius: 6px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .lang-btn {
+    flex: 1 1 0%;
+    min-width: 0;
+    height: 26px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition:
+      background-color var(--dur-state) var(--ease-snap),
+      color var(--dur-state) var(--ease-snap);
+  }
+
+  .lang-btn:hover:not(.is-active) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .lang-btn.is-active {
+    background: var(--accent-solid);
+    color: var(--accent-on-solid);
+    font-weight: 600;
   }
 
   @media (max-width: 859px) {

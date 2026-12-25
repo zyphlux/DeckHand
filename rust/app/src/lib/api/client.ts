@@ -14,6 +14,11 @@ import type {
   SavedAction,
   SavedScene,
   StateEnvelope,
+  UiLanguageSetting,
+  UiLocale,
+  UiSettings,
+  UiSettingsView,
+  UiThemeSetting,
 } from "$lib/api/types";
 import {
   cloneProfile,
@@ -39,6 +44,62 @@ export interface DeckHandClient {
   loadDeck(): Promise<DeckProfile>;
   saveDeck(profile: DeckProfile): Promise<void>;
   onState(cb: (state: StateEnvelope) => void): Promise<() => void>;
+  loadUiSettings(): Promise<UiSettingsView>;
+  saveUiSettings(settings: UiSettings): Promise<void>;
+  onUiSettings(cb: (settings: UiSettingsView) => void): Promise<() => void>;
+}
+
+const UI_SETTINGS_STORAGE_KEY = "deckhand.ui-settings";
+const LEGACY_THEME_STORAGE_KEY = "deckhand.theme";
+
+function resolveEffectiveLanguage(language: UiLanguageSetting): UiLocale {
+  if (language === "zh-CN") return "zh-CN";
+  if (language === "en") return "en";
+  if (typeof navigator !== "undefined" && typeof navigator.language === "string") {
+    if (navigator.language.toLowerCase().startsWith("zh")) {
+      return "zh-CN";
+    }
+  }
+  return "en";
+}
+
+function isValidLanguageSetting(value: unknown): value is UiLanguageSetting {
+  return value === null || value === "zh-CN" || value === "en";
+}
+
+function isValidThemeSetting(value: unknown): value is UiThemeSetting {
+  return value === null || value === "dark" || value === "light";
+}
+
+function readStoredUiSettings(): UiSettings {
+  const defaults: UiSettings = { Version: 1, Language: null, Theme: null };
+  if (typeof window === "undefined") return defaults;
+  try {
+    const raw = window.localStorage.getItem(UI_SETTINGS_STORAGE_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        const rec = parsed as Record<string, unknown>;
+        const language = rec.Language === undefined ? null : rec.Language;
+        const theme = rec.Theme === undefined ? null : rec.Theme;
+        if (
+          rec.Version === 1 &&
+          isValidLanguageSetting(language) &&
+          isValidThemeSetting(theme)
+        ) {
+          return { Version: 1, Language: language, Theme: theme };
+        }
+      }
+      return defaults;
+    }
+    const legacyTheme = window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
+    if (legacyTheme === "dark" || legacyTheme === "light") {
+      return { Version: 1, Language: null, Theme: legacyTheme };
+    }
+  } catch {
+    // Broken or inaccessible storage falls back to defaults.
+  }
+  return defaults;
 }
 
 function deepClone<T>(value: T): T {
@@ -522,6 +583,7 @@ export class MockClient implements DeckHandClient {
   private devices: DeviceState = makeInitialDevices();
   private deck: DeckProfile = makeInitialDeck();
   private listeners = new Set<(state: StateEnvelope) => void>();
+  private uiSettingsListeners = new Set<(settings: UiSettingsView) => void>();
   private metricsTick = 0;
   private mediaTrackIndex = 0;
 
@@ -581,6 +643,50 @@ export class MockClient implements DeckHandClient {
     this.listeners.add(cb);
     return () => {
       this.listeners.delete(cb);
+    };
+  }
+
+  async loadUiSettings(): Promise<UiSettingsView> {
+    const stored = readStoredUiSettings();
+    return {
+      ...stored,
+      EffectiveLanguage: resolveEffectiveLanguage(stored.Language),
+    };
+  }
+
+  async saveUiSettings(settings: UiSettings): Promise<void> {
+    if (
+      settings.Version !== 1 ||
+      !isValidLanguageSetting(settings.Language) ||
+      !isValidThemeSetting(settings.Theme)
+    ) {
+      throw new Error("界面设置无效");
+    }
+    const clean: UiSettings = {
+      Version: 1,
+      Language: settings.Language,
+      Theme: settings.Theme,
+    };
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(UI_SETTINGS_STORAGE_KEY, JSON.stringify(clean));
+      } catch {
+        // Ignore storage errors in restricted contexts.
+      }
+    }
+    const view: UiSettingsView = {
+      ...clean,
+      EffectiveLanguage: resolveEffectiveLanguage(clean.Language),
+    };
+    for (const cb of this.uiSettingsListeners) {
+      cb({ ...view });
+    }
+  }
+
+  async onUiSettings(cb: (settings: UiSettingsView) => void): Promise<() => void> {
+    this.uiSettingsListeners.add(cb);
+    return () => {
+      this.uiSettingsListeners.delete(cb);
     };
   }
 
@@ -1027,6 +1133,18 @@ export class TauriClient implements DeckHandClient {
 
   async onState(cb: (state: StateEnvelope) => void): Promise<() => void> {
     return await listen<StateEnvelope>("deckhand://state", ({ payload }) => cb(payload));
+  }
+
+  async loadUiSettings(): Promise<UiSettingsView> {
+    return native<UiSettingsView>("ui_settings_load");
+  }
+
+  async saveUiSettings(settings: UiSettings): Promise<void> {
+    await native<void>("ui_settings_save", { settings });
+  }
+
+  async onUiSettings(cb: (settings: UiSettingsView) => void): Promise<() => void> {
+    return await listen<UiSettingsView>("deckhand://ui-settings", ({ payload }) => cb(payload));
   }
 }
 

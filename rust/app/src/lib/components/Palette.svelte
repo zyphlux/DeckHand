@@ -5,6 +5,7 @@
     PALETTE_GROUPS,
     type PaletteGroupKey,
   } from "$lib/deck/rules";
+  import { t } from "$lib/i18n/index.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -30,8 +31,8 @@
   }
 </script>
 
-<footer class="palette-dock" aria-label="控件库">
-  <div class="palette-tabs" role="tablist" aria-label="控件分类">
+<footer class="palette-dock" aria-label={t("palette.aria")}>
+  <div class="palette-tabs" role="tablist" aria-label={t("palette.tabsAria")}>
     {#each PALETTE_GROUPS as grp (grp.key)}
       <button
         type="button"
@@ -40,7 +41,7 @@
         class={["palette-tab", { "is-active": activeGroup === grp.key }]}
         onclick={() => (activeGroup = grp.key)}
       >
-        {grp.label}
+        {t(grp.labelKey)}
       </button>
     {/each}
   </div>
@@ -51,7 +52,7 @@
         type="button"
         class="palette-item"
         draggable="true"
-        title="点击添加，或拖到网格空位"
+        title={t("palette.itemTitle")}
         onclick={() => onAddKind(item.kind)}
         ondragstart={(e) => handleDragStart(item.kind, e)}
       >
@@ -59,8 +60,8 @@
           <Icon name={item.kind} size="md" />
         </span>
         <span class="palette-item__text">
-          <span class="palette-item__name">{item.meta.label}</span>
-          <span class="palette-item__desc">{item.meta.description}</span>
+          <span class="palette-item__name">{t(item.meta.labelKey)}</span>
+          <span class="palette-item__desc">{t(item.meta.descriptionKey)}</span>
         </span>
       </button>
     {/each}

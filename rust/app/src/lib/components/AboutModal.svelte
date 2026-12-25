@@ -1,5 +1,6 @@
 <script lang="ts">
   import { appStore } from "$lib/state/app.svelte";
+  import { t } from "$lib/i18n/index.svelte";
   import BrandMark from "$lib/icons/BrandMark.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
@@ -19,7 +20,12 @@
 <svelte:window onkeydown={handleKeyDown} />
 
 <div class="modal-backdrop">
-  <button type="button" class="modal-dismiss" aria-label="关闭关于窗口" onclick={onClose}></button>
+  <button
+    type="button"
+    class="modal-dismiss"
+    aria-label={t("about.closeAria")}
+    onclick={onClose}
+  ></button>
 
   <div class="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
     <div class="about-head">
@@ -27,26 +33,26 @@
         <BrandMark size={24} />
         <div>
           <h2 id="about-title" class="about-title">DeckHand</h2>
-          <div class="about-sub">Windows 11 桌面快速控制面板</div>
+          <div class="about-sub">{t("about.subtitle")}</div>
         </div>
       </div>
 
-      <button type="button" class="icon-close" aria-label="关闭" onclick={onClose}>
+      <button type="button" class="icon-close" aria-label={t("common.close")} onclick={onClose}>
         <Icon name="close" size="sm" />
       </button>
     </div>
 
     <div class="about-meta">
       <div class="about-row">
-        <span class="about-key">主机状态</span>
-        <span class="about-val">{appStore.connected ? "在线" : "离线"}</span>
+        <span class="about-key">{t("about.hostStatus")}</span>
+        <span class="about-val">{appStore.connected ? t("common.online") : t("common.offline")}</span>
       </div>
       <div class="about-row">
-        <span class="about-key">最近同步</span>
+        <span class="about-key">{t("about.lastSync")}</span>
         <span class="about-val tabular">{appStore.observedText}</span>
       </div>
       <div class="about-row">
-        <span class="about-key">协议版本</span>
+        <span class="about-key">{t("about.protocolVersion")}</span>
         <span class="about-val tabular">local-ipc v1.2</span>
       </div>
     </div>

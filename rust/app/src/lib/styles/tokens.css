@@ -50,16 +50,16 @@
   /* Compatibility mapping for deck.json stored Accent values */
   --tile-blue: var(--accent);
   --tile-blue-tint: var(--accent-tint);
-  --tile-blue-solid: #2B6CF6;
+  --tile-blue-solid: #2563EB;
   --tile-blue-on: #FFFFFF;
   --tile-amber: var(--ochre);
   --tile-amber-tint: var(--ochre-tint);
-  --tile-amber-solid: #E09924;
+  --tile-amber-solid: #E6A229;
   --tile-amber-on: #14120E;
   --tile-mint: var(--sage);
   --tile-mint-tint: var(--sage-tint);
-  --tile-mint-solid: #1D8E62;
-  --tile-mint-on: #FFFFFF;
+  --tile-mint-solid: #3AC28A;
+  --tile-mint-on: #0E1713;
   --tile-violet: var(--violet);
   --tile-violet-tint: var(--violet-tint);
   --tile-violet-solid: #6F52E0;
@@ -178,10 +178,10 @@
 
   --tile-blue-solid: #2355D6;
   --tile-blue-on: #FFFFFF;
-  --tile-amber-solid: #C27A06;
-  --tile-amber-on: #FFFFFF;
-  --tile-mint-solid: #187C53;
-  --tile-mint-on: #FFFFFF;
+  --tile-amber-solid: #E5A024;
+  --tile-amber-on: #14120E;
+  --tile-mint-solid: #38BC86;
+  --tile-mint-on: #0E1713;
   --tile-violet-solid: #6040CC;
   --tile-violet-on: #FFFFFF;
 
