@@ -1,0 +1,27 @@
+{
+  "Version": 1,
+  "HomePageId": "48a4a452-ea2b-426c-98ce-ffdae9373610",
+  "Columns": 4,
+  "Pages": [
+    {
+      "Id": "48a4a452-ea2b-426c-98ce-ffdae9373610",
+      "Name": "主页",
+      "Position": 0,
+      "Widgets": [
+        {
+          "Id": "c3a73b67-c3ce-4f92-a125-c04432d3a001",
+          "Kind": "audio-cycle",
+          "Title": "切换",
+          "X": 0,
+          "Y": 0,
+          "Width": 2,
+          "Height": 1,
+          "Target": null,
+          "Text": null,
+          "Accent": "mint"
+        }
+      ],
+      "Columns": null
+    }
+  ]
+}

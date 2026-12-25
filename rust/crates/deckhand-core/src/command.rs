@@ -1,0 +1,259 @@
+//! Serialized, idempotent v1 dispatch and shared state observation.
+use crate::{Result, model::*, named, valid_id};
+use std::{
+    collections::VecDeque,
+    sync::{Condvar, Mutex},
+    time::Duration,
+};
+use uuid::Uuid;
+
+/// The service grants exclusive access for each execute/read pair.
+pub trait DeviceAdapter: Send {
+    fn read(&mut self) -> Result<DeviceState>;
+    fn execute(&mut self, c: &Command) -> Result<Option<f64>>;
+    /// None means the adapter has no dedicated performance source.
+    fn sample(&mut self) -> Option<Result<MetricsSnapshot>> {
+        None
+    }
+}
+
+pub(crate) fn numeric(t: &str) -> bool {
+    matches!(
+        t,
+        "audio.volume.set"
+            | "audio.input.volume.set"
+            | "display.brightness.set"
+            | "display.sdrWhiteLevel.set"
+    )
+}
+pub(crate) fn mute(t: &str) -> bool {
+    matches!(t, "audio.mute.set" | "audio.input.mute.set")
+}
+pub(crate) fn needs_target(t: &str) -> bool {
+    matches!(
+        t,
+        "audio.output.set"
+            | "audio.input.set"
+            | "display.brightness.set"
+            | "display.sdrWhiteLevel.set"
+            | "action.run"
+    )
+}
+
+fn validate(c: &Command) -> std::result::Result<(), (&'static str, &'static str)> {
+    let t = c.r#type.as_str();
+    let invalid = |msg| Err(("INVALID_ARGUMENT", msg));
+    if c.version != 1 {
+        return Err(("VERSION_MISMATCH", "协议版本不兼容"));
+    }
+    if !valid_id(&c.id) {
+        return invalid("命令 ID 无效");
+    }
+    if numeric(t) && !c.value.is_some_and(|v| (0.0..=100.).contains(&v)) {
+        return invalid("数值必须为 0–100");
+    }
+    if mute(t) && !matches!(c.value, Some(0.0 | 1.0)) {
+        return invalid("静音值必须为 0 或 1");
+    }
+    let target = needs_target(t)
+        || matches!(
+            t,
+            "bluetooth.connect" | "action.delete" | "scene.run" | "scene.delete"
+        );
+    if target && !c.resource_id.as_ref().is_some_and(|s| named(s, 2048)) {
+        return invalid("设备标识无效");
+    }
+    if t == "audio.commsync.set"
+        && (!matches!(c.resource_id.as_deref(), Some("output" | "input"))
+            || !matches!(c.value, Some(0.0 | 1.0)))
+    {
+        return invalid("同步方向必须为 output/input，值为 0 或 1");
+    }
+    if !(target
+        || numeric(t)
+        || mute(t)
+        || matches!(
+            t,
+            "state.get"
+                | "metrics.get"
+                | "audio.commsync.set"
+                | "bluetooth.disconnect"
+                | "action.save"
+                | "scene.save"
+        ))
+    {
+        return Err(("NOT_SUPPORTED", "不支持的动作"));
+    }
+    Ok(())
+}
+
+type Logger = Box<dyn FnMut(&str) + Send>;
+
+struct Session<A> {
+    adapter: A,
+    log: Option<Logger>,
+    sequence: i64,
+    completed: VecDeque<(Command, Reply)>,
+}
+/// A separate admission lock lets waiters time out while the adapter is blocked.
+#[derive(Default)]
+struct Gate {
+    busy: Mutex<bool>,
+    ready: Condvar,
+}
+struct Permit<'a>(&'a Gate);
+impl Gate {
+    fn enter(&self) -> Option<Permit<'_>> {
+        let (mut busy, _) = self
+            .ready
+            .wait_timeout_while(self.busy.lock().ok()?, Duration::from_secs(2), |busy| *busy)
+            .ok()?;
+        if *busy {
+            return None;
+        }
+        *busy = true;
+        Some(Permit(self))
+    }
+}
+impl Drop for Permit<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut busy) = self.0.busy.lock() {
+            *busy = false;
+            self.0.ready.notify_one()
+        }
+    }
+}
+
+/// One service owns one epoch and its last 256 completed requests, including failures.
+pub struct CommandService<A> {
+    epoch: String,
+    session: Mutex<Session<A>>,
+    gate: Gate,
+}
+impl<A: DeviceAdapter> CommandService<A> {
+    pub fn new(adapter: A) -> Self {
+        Self {
+            epoch: Uuid::new_v4().simple().to_string(),
+            session: Mutex::new(Session {
+                adapter,
+                log: None,
+                sequence: 0,
+                completed: VecDeque::new(),
+            }),
+            gate: Gate::default(),
+        }
+    }
+    /// Log completed commands once, excluding replays and validation failures.
+    pub fn with_log(mut self, log: impl FnMut(&str) + Send + 'static) -> Self {
+        if let Ok(session) = self.session.get_mut() {
+            session.log = Some(Box::new(log));
+        }
+        self
+    }
+
+    /// Validate before waiting up to two seconds for exclusive adapter access.
+    pub fn handle(&self, c: &Command) -> Reply {
+        let failure = |code: &str, msg: &str| Reply {
+            id: c.id.clone(),
+            success: false,
+            code: code.into(),
+            message: msg.into(),
+            state: None,
+            value: None,
+            metrics: None,
+        };
+        if let Err((code, msg)) = validate(c) {
+            return failure(code, msg);
+        }
+        let Some(_permit) = self.gate.enter() else {
+            return failure("BUSY", "主机忙，请稍后重试");
+        };
+        let Ok(mut session) = self.session.lock() else {
+            return failure("UNKNOWN", "结果未确认：主机状态异常");
+        };
+        if let Some((prev, reply)) = session.completed.iter().find(|(prev, _)| prev.id == c.id) {
+            return if prev == c && serde_json::to_vec(prev).ok() == serde_json::to_vec(c).ok() {
+                reply.clone()
+            } else {
+                failure("ID_CONFLICT", "相同 ID 不得提交不同命令")
+            };
+        }
+        let reply = self
+            .dispatch(&mut session, c)
+            .unwrap_or_else(|e| failure("UNKNOWN", &format!("结果未确认：{e}")));
+        session.completed.push_back((c.clone(), reply.clone()));
+        if session.completed.len() > 256 {
+            session.completed.pop_front();
+        }
+        if let Some(log) = &mut session.log {
+            log(&format!("{} {} {}", c.id, c.r#type, reply.code));
+        }
+        reply
+    }
+    fn dispatch(&self, s: &mut Session<A>, c: &Command) -> Result<Reply> {
+        let mut reply = Reply {
+            id: c.id.clone(),
+            success: true,
+            code: "OK".into(),
+            message: "已完成".into(),
+            state: None,
+            value: None,
+            metrics: None,
+        };
+        if c.r#type == "metrics.get"
+            && let Some(metrics) = s.adapter.sample()
+        {
+            reply.metrics = Some(metrics?);
+            reply.message = "监控采样".into();
+            return Ok(reply);
+        }
+        if c.r#type != "state.get" {
+            reply.value = s.adapter.execute(c)?
+        }
+        // An observation failure cannot tell us whether a write took effect.
+        let devices = s.adapter.read()?;
+        s.sequence += 1;
+        reply.state = Some(StateEnvelope {
+            epoch: self.epoch.clone(),
+            sequence: s.sequence,
+            observed_at: now(),
+            devices,
+        });
+        Ok(reply)
+    }
+}
+
+type Listener = Box<dyn FnMut(&StateEnvelope) + Send>;
+/// Client-side state shared by views. Apply replies in arrival order.
+#[derive(Default)]
+pub struct SharedState {
+    current: Option<StateEnvelope>,
+    listeners: Vec<(Uuid, Listener)>,
+}
+impl SharedState {
+    pub fn current(&self) -> Option<&StateEnvelope> {
+        self.current.as_ref()
+    }
+    pub fn subscribe(&mut self, f: impl FnMut(&StateEnvelope) + Send + 'static) -> Uuid {
+        let id = Uuid::new_v4();
+        self.listeners.push((id, Box::new(f)));
+        id
+    }
+    pub fn unsubscribe(&mut self, id: Uuid) {
+        self.listeners.retain(|(key, _)| *key != id)
+    }
+    pub fn apply(&mut self, reply: &Reply) {
+        if reply.success
+            && let Some(next) = &reply.state
+            && self
+                .current
+                .as_ref()
+                .is_none_or(|old| old.epoch != next.epoch || old.sequence < next.sequence)
+        {
+            self.current = Some(next.clone());
+            for (_, f) in &mut self.listeners {
+                f(next)
+            }
+        }
+    }
+}
