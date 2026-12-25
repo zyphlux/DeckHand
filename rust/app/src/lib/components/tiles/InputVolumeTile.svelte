@@ -67,8 +67,7 @@
       />
       <button
         type="button"
-        class="btn btn--icon"
-        class:btn--muted-active={input.Muted}
+        class={["btn", "btn--icon", { "btn--muted-active": input.Muted }]}
         title={input.Muted ? "取消麦克风静音" : "麦克风静音"}
         aria-label={input.Muted ? "取消麦克风静音" : "麦克风静音"}
         aria-pressed={input.Muted}

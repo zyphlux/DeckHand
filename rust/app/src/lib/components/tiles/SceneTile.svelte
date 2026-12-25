@@ -61,7 +61,7 @@
 
   {#if scene}
     <div class="primary-text">{scene.Name}</div>
-    <div class="sub-text" class:is-error={statusIsError}>
+    <div class={["sub-text", { "is-error": statusIsError }]}>
       {statusText || "点按应用全部设备设置"}
     </div>
   {:else}

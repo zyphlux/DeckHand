@@ -16,6 +16,17 @@
   let busy = $state(false);
   let formError = $state("");
 
+  const actionItems = $derived(
+    devices.Actions.map((act) => ({
+      act,
+      keys: act.Shortcut
+        ? act.Shortcut.split("+")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [],
+    }))
+  );
+
   async function runAction(act: SavedAction): Promise<void> {
     if (busy) return;
     busy = true;
@@ -93,8 +104,7 @@
       <p class="panel__prose">还没有快捷操作。在右侧添加常用程序、文件或快捷键。</p>
     {:else}
       <div class="item-list">
-        {#each devices.Actions as act (act.Id)}
-          {@const keys = act.Shortcut ? act.Shortcut.split("+").map((s) => s.trim()).filter(Boolean) : []}
+        {#each actionItems as { act, keys } (act.Id)}
           <div class="item-card">
             <div class="item-card__title">{act.Name}</div>
             {#if keys.length > 0}

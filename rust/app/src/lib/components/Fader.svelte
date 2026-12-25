@@ -186,14 +186,18 @@
 
 <div class="fader-wrap">
   <div
-    class="fader"
-    class:fader--ochre={color === "ochre"}
-    class:fader--sage={color === "sage"}
-    class:fader--violet={color === "violet"}
-    class:fader--compact={compact}
-    class:is-muted={muted}
-    class:is-unconfirmed={unconfirmed}
-    class:is-disabled={disabled}
+    class={[
+      "fader",
+      {
+        "fader--ochre": color === "ochre",
+        "fader--sage": color === "sage",
+        "fader--violet": color === "violet",
+        "fader--compact": compact,
+        "is-muted": muted,
+        "is-unconfirmed": unconfirmed,
+        "is-disabled": disabled,
+      },
+    ]}
     style="--fader-value: {displayValue}"
   >
     <div

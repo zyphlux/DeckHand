@@ -53,7 +53,7 @@
 >
   {#snippet headerMeta()}
     {#if phone}
-      <span class="tag" class:tag--sage={connected}>
+      <span class={["tag", { "tag--sage": connected }]}>
         {connected ? "已连接" : "未连接"}
       </span>
     {/if}

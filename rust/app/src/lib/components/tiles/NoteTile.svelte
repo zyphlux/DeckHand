@@ -24,7 +24,7 @@
   {onStartMove}
   {onStartResize}
 >
-  <p class="note-text" class:is-empty={!hasText}>
+  <p class={["note-text", { "is-empty": !hasText }]}>
     {hasText ? widget.Text : "在编辑模式中输入备注内容。"}
   </p>
 </TileFrame>

@@ -11,6 +11,12 @@
 
   let busy = $state(false);
   const linked = $derived(devices.ConnectedBluetoothId !== null);
+  const phoneItems = $derived(
+    devices.Bluetooth.map((phone) => ({
+      phone,
+      connected: devices.ConnectedBluetoothId === phone.Id,
+    }))
+  );
 
   async function togglePhone(id: string, isConnected: boolean, name: string): Promise<void> {
     if (busy) return;
@@ -40,12 +46,12 @@
         </span>
         <h2 class="panel__title">蓝牙音频接收</h2>
       </div>
-      <span class="tag" class:tag--sage={linked}>
+      <span class={["tag", { "tag--sage": linked }]}>
         {linked ? "音频通道已连接" : "等待连接"}
       </span>
     </div>
 
-    <div class="signal-path" class:is-linked={linked} aria-hidden="true">
+    <div class={["signal-path", { "is-linked": linked }]} aria-hidden="true">
       <div class="signal-node">
         <Icon name="phone" size="lg" />
         <span>手机</span>
@@ -75,17 +81,16 @@
     {/if}
   </article>
 
-  {#each devices.Bluetooth as phone (phone.Id)}
-    {@const connected = devices.ConnectedBluetoothId === phone.Id}
+  {#each phoneItems as { phone, connected } (phone.Id)}
     <article class="panel">
       <div class="panel__head">
         <div class="panel__title-group">
-          <span class="panel__icon" class:panel__icon--sage={connected}>
+          <span class={["panel__icon", { "panel__icon--sage": connected }]}>
             <Icon name="phone" />
           </span>
           <h2 class="panel__title">{phone.Name}</h2>
         </div>
-        <span class="tag" class:tag--sage={connected}>
+        <span class={["tag", { "tag--sage": connected }]}>
           {connected ? "已连接" : "已配对"}
         </span>
       </div>
@@ -97,8 +102,7 @@
       <div class="action-bar">
         <button
           type="button"
-          class="btn"
-          class:btn--primary={!connected}
+          class={["btn", { "btn--primary": !connected }]}
           disabled={busy}
           onclick={() => void togglePhone(phone.Id, connected, phone.Name)}
         >

@@ -81,10 +81,16 @@
 
 {#if editing}
   <div
-    class="tile {archetypeClass} is-editing"
-    class:is-selected={selected}
-    class:is-active-state={activeState}
-    class:is-muted-tile={mutedTile}
+    class={[
+      "tile",
+      archetypeClass,
+      "is-editing",
+      {
+        "is-selected": selected,
+        "is-active-state": activeState,
+        "is-muted-tile": mutedTile,
+      },
+    ]}
     style={gridStyle}
     data-widget-id={widget.Id}
     data-accent={accent}
@@ -133,10 +139,16 @@
 {:else if interactive}
   <button
     type="button"
-    class="tile {archetypeClass} tile--interactive"
-    class:is-active-state={activeState}
-    class:is-muted-tile={mutedTile}
-    class:is-busy={busy}
+    class={[
+      "tile",
+      archetypeClass,
+      "tile--interactive",
+      {
+        "is-active-state": activeState,
+        "is-muted-tile": mutedTile,
+        "is-busy": busy,
+      },
+    ]}
     style={gridStyle}
     data-widget-id={widget.Id}
     data-accent={accent}
@@ -164,9 +176,14 @@
   </button>
 {:else}
   <article
-    class="tile {archetypeClass}"
-    class:is-active-state={activeState}
-    class:is-muted-tile={mutedTile}
+    class={[
+      "tile",
+      archetypeClass,
+      {
+        "is-active-state": activeState,
+        "is-muted-tile": mutedTile,
+      },
+    ]}
     style={gridStyle}
     data-widget-id={widget.Id}
     data-accent={accent}

@@ -94,8 +94,7 @@
         <div class="device-row">
           <button
             type="button"
-            class="device-select"
-            class:is-current={dev.IsDefault}
+            class={["device-select", { "is-current": dev.IsDefault }]}
             role="radio"
             aria-checked={dev.IsDefault}
             disabled={busy}
@@ -143,8 +142,7 @@
       <div class="action-bar">
         <button
           type="button"
-          class="btn"
-          class:btn--muted-active={audio.Muted}
+          class={["btn", { "btn--muted-active": audio.Muted }]}
           disabled={busy}
           onclick={() => void toggleOutputMute()}
         >
@@ -210,8 +208,7 @@
           <div class="device-row">
             <button
               type="button"
-              class="device-select"
-              class:is-current={dev.IsDefault}
+              class={["device-select", { "is-current": dev.IsDefault }]}
               role="radio"
               aria-checked={dev.IsDefault}
               disabled={busy}
@@ -247,8 +244,7 @@
         <div class="action-bar">
           <button
             type="button"
-            class="btn"
-            class:btn--muted-active={input.Muted}
+            class={["btn", { "btn--muted-active": input.Muted }]}
             disabled={busy}
             onclick={() => void toggleInputMute()}
           >
@@ -279,7 +275,7 @@
         <h2 class="panel__title">通信设备跟随</h2>
       </div>
       {#if comms}
-        <span class="tag" class:tag--sage={comms.Output || comms.Input}>
+        <span class={["tag", { "tag--sage": comms.Output || comms.Input }]}>
           {comms.Output || comms.Input ? "同步已启用" : "未启用"}
         </span>
       {/if}
