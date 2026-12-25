@@ -11,7 +11,7 @@ edition = "2024"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "deckhand_app_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -19,4 +19,10 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+deckhand-core = { path = "../../crates/deckhand-core" }
+deckhand-host = { path = "../../crates/deckhand-host" }
+tauri-plugin-single-instance = "2"
+tokio = { version = "1", features = ["net", "time", "io-util"] }
+
+[dev-dependencies]
+tempfile = "3"

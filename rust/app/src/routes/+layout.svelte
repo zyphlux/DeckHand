@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onMount, type Snippet } from "svelte";
+  import { beforeNavigate } from "$app/navigation";
+  import { openWindow, shouldUseMock } from "$lib/api/client";
   import "$lib/styles/tokens.css";
   import { appStore } from "$lib/state/app.svelte";
   import Toast from "$lib/components/Toast.svelte";
@@ -10,8 +12,18 @@
 
   let { children }: Props = $props();
 
-  $effect(() => {
+  beforeNavigate(({ type, to, cancel }) => {
+    if (type !== "link" || !to || shouldUseMock()) return;
+    const path = to.route.id;
+    if (path !== "/" && path !== "/studio" && path !== "/flyout") return;
+    cancel();
+    const kind = path === "/" ? "main" : path === "/studio" ? "studio" : "flyout";
+    void openWindow(kind).catch((err) => appStore.showToast(err.message, true));
+  });
+
+  onMount(() => {
     appStore.init();
+    return () => { void appStore.destroy(); };
   });
 </script>
 

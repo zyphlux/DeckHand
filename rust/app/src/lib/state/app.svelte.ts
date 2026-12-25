@@ -40,7 +40,7 @@ class AppStore {
   toastVisible = $state<boolean>(false);
 
   private initialized = false;
-  private unsubscribeState: (() => void) | null = null;
+  private unsubscribeState: Promise<() => void> | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private samplingMetrics = false;
 
@@ -57,18 +57,20 @@ class AppStore {
     this.initTheme();
 
     const client = getClient();
-    this.unsubscribeState = client.onState((next) => {
-      if (
-        !this.envelope ||
-        this.envelope.Epoch !== next.Epoch ||
-        this.envelope.Sequence <= next.Sequence
-      ) {
-        this.envelope = next;
-        this.hostError = null;
-      }
+    this.unsubscribeState = client.onState((next) => this.applyState(next)).catch(() => {
+      this.showToast("无法订阅主机状态，请重新打开窗口", true);
+      return () => {};
     });
+    // Register before taking the initial snapshot so changes cannot fall in a gap.
+    void this.unsubscribeState.then(() => this.bootstrap());
+  }
 
-    void this.bootstrap();
+  private applyState(next: StateEnvelope): void {
+    if (!this.envelope || this.envelope.Epoch !== next.Epoch ||
+        this.envelope.Sequence <= next.Sequence) {
+      this.envelope = next;
+      this.hostError = null;
+    }
   }
 
   private initTheme(): void {
@@ -134,8 +136,7 @@ class AppStore {
     const client = getClient();
     try {
       const next = await client.state();
-      this.envelope = next;
-      this.hostError = null;
+      this.applyState(next);
     } catch (err) {
       this.hostError = err instanceof Error ? err.message : "无法连接到本地主机";
     }
@@ -175,8 +176,7 @@ class AppStore {
       throw new Error(reply.Message || "操作失败");
     }
     if (reply.State) {
-      this.envelope = reply.State;
-      this.hostError = null;
+      this.applyState(reply.State);
     }
     return reply;
   }
@@ -261,9 +261,11 @@ class AppStore {
     }
   }
 
-  destroy(): void {
-    this.unsubscribeState?.();
+  async destroy(): Promise<void> {
+    this.initialized = false;
+    const pending = this.unsubscribeState;
     this.unsubscribeState = null;
+    if (pending) await (await pending)();
   }
 }
 

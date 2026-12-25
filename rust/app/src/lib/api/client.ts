@@ -2,6 +2,7 @@
  * Transport abstraction for DeckHand host IPC and deck profile persistence.
  * Uses MockClient when running outside Tauri or with ?mock; uses TauriClient inside Tauri.
  */
+import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   Command,
@@ -31,7 +32,7 @@ export interface DeckHandClient {
   metrics(): Promise<MetricsSnapshot>;
   loadDeck(): Promise<DeckProfile>;
   saveDeck(profile: DeckProfile): Promise<void>;
-  onState(cb: (state: StateEnvelope) => void): () => void;
+  onState(cb: (state: StateEnvelope) => void): Promise<() => void>;
 }
 
 function deepClone<T>(value: T): T {
@@ -465,7 +466,7 @@ export class MockClient implements DeckHandClient {
     this.deck = cloneProfile(profile);
   }
 
-  onState(cb: (state: StateEnvelope) => void): () => void {
+  async onState(cb: (state: StateEnvelope) => void): Promise<() => void> {
     this.listeners.add(cb);
     return () => {
       this.listeners.delete(cb);
@@ -753,14 +754,6 @@ export class MockClient implements DeckHandClient {
 }
 
 export class TauriClient implements DeckHandClient {
-  private listeners = new Set<(state: StateEnvelope) => void>();
-
-  private emit(env: StateEnvelope): void {
-    for (const cb of this.listeners) {
-      cb(env);
-    }
-  }
-
   private buildCommand(
     type: string,
     resourceId: string | null = null,
@@ -793,45 +786,42 @@ export class TauriClient implements DeckHandClient {
     extra?: SendExtra
   ): Promise<Reply> {
     const command = this.buildCommand(type, resourceId, value, extra);
-    // TODO(U3): wire Rust `host_call` command in src-tauri to the deckhand-host named pipe.
-    const reply = await invoke<Reply>("host_call", { command });
-    if (reply.Success && reply.State) {
-      this.emit(reply.State);
-    }
-    return reply;
+
+    return native<Reply>("host_call", { command });
   }
 
   async metrics(): Promise<MetricsSnapshot> {
-    const reply = await this.send("metrics.get");
-    if (!reply.Success || !reply.Metrics) {
-      throw new Error(reply.Message || "性能采样不可用");
-    }
-    return reply.Metrics;
+    return native<MetricsSnapshot>("metrics");
   }
 
   async loadDeck(): Promise<DeckProfile> {
-    // TODO(U3): wire Rust `deck_load` command in src-tauri to DeckStore::load.
-    return invoke<DeckProfile>("deck_load");
+    return native<DeckProfile>("deck_load");
   }
 
   async saveDeck(profile: DeckProfile): Promise<void> {
-    // TODO(U3): wire Rust `deck_save` command in src-tauri to DeckStore::save.
-    await invoke<void>("deck_save", { profile });
+    await native<void>("deck_save", { profile });
   }
 
-  onState(cb: (state: StateEnvelope) => void): () => void {
-    this.listeners.add(cb);
-    // TODO(U3): subscribe to Tauri host push events (e.g. listen<StateEnvelope>('host:state', ...))
-    // once src-tauri maintains a state.subscribe pipe connection.
-    return () => {
-      this.listeners.delete(cb);
-    };
+  async onState(cb: (state: StateEnvelope) => void): Promise<() => void> {
+    return await listen<StateEnvelope>("deckhand://state", ({ payload }) => cb(payload));
   }
+}
+
+async function native<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (err) {
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+}
+
+export function openWindow(kind: "main" | "studio" | "flyout"): Promise<void> {
+  return native<void>("open_window", { kind });
 }
 
 let cachedClient: DeckHandClient | null = null;
 
-function shouldUseMock(): boolean {
+export function shouldUseMock(): boolean {
   if (typeof window === "undefined") return true;
   const params = new URLSearchParams(window.location.search);
   if (params.has("mock")) return true;
