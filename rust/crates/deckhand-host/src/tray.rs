@@ -17,7 +17,7 @@ use windows_sys::Win32::{
 };
 
 const CLICK: u32 = WM_APP + 1;
-const DISPLAY: u32 = WM_APP + 2;
+const DEVICES_CHANGED: u32 = WM_APP + 2;
 const RECREATE: u32 = WM_APP + 3;
 
 #[derive(Debug, PartialEq)]
@@ -97,11 +97,16 @@ fn menu(hwnd: HWND) -> Option<Action> {
 thread_local! {static TASKBAR:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};}
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
+        // AC/DC transitions need a refresh even when the overlay stays the same.
+        if msg == WM_POWERBROADCAST && w == PBT_APMPOWERSTATUSCHANGE as usize {
+            PostMessageW(hwnd, DEVICES_CHANGED, 0, 0);
+            return 1;
+        }
         if msg == WM_DISPLAYCHANGE || (msg != 0 && TASKBAR.get() == msg) {
             PostMessageW(
                 hwnd,
                 if msg == WM_DISPLAYCHANGE {
-                    DISPLAY
+                    DEVICES_CHANGED
                 } else {
                     RECREATE
                 },
@@ -200,7 +205,7 @@ pub fn run(
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 match msg.message {
-                    DISPLAY => hub.changed(),
+                    DEVICES_CHANGED => hub.changed(),
                     RECREATE if enabled => {
                         Shell_NotifyIconW(NIM_ADD, &icon);
                     }

@@ -3,8 +3,9 @@ use crate::{
     audio::{self, Flow},
     bluetooth::{self, BluetoothAudio},
     comms_sync::CommunicationSync,
-    display,
+    display, media,
     metrics::PerformanceSampler,
+    power,
 };
 use deckhand_core::{Error, Result, command::DeviceAdapter, model::*};
 use std::{
@@ -64,6 +65,9 @@ impl Playback {
 }
 
 pub struct WindowsAdapter {
+    awake: Option<power::Awake>,
+    power_watch: Option<power::Watch>,
+    media: Option<media::Worker>,
     comms: Option<CommunicationSync>,
     performance: PerformanceSampler,
     playback: Option<Playback>,
@@ -74,6 +78,9 @@ impl WindowsAdapter {
     pub fn new(comms: Option<CommunicationSync>) -> Self {
         Self {
             comms,
+            awake: None,
+            power_watch: None,
+            media: None,
             performance: PerformanceSampler::default(),
             playback: None,
             changed: Arc::new(|| {}),
@@ -110,6 +117,7 @@ impl DeviceAdapter for WindowsAdapter {
                 top: 0,
                 width: 0,
                 height: 0,
+                hdr_supported: false,
                 brightness_supported: false,
                 minimum: 0,
                 current: 0,
@@ -131,7 +139,17 @@ impl DeviceAdapter for WindowsAdapter {
             .comms
             .as_ref()
             .map(|c| c.snapshot(&audio, Some(&input)));
+        if self.power_watch.is_none() {
+            self.power_watch = power::Watch::new(self.changed.clone());
+        }
+        if self.media.is_none() {
+            self.media = media::Worker::start(self.changed.clone());
+        }
         Ok(DeviceState {
+            apps: audio::sessions::read().unwrap_or_default(),
+            media: self.media.as_ref().and_then(media::Worker::read),
+            power: power::read(),
+            keep_awake: self.awake.is_some(),
             audio,
             displays,
             bluetooth,
@@ -144,6 +162,12 @@ impl DeviceAdapter for WindowsAdapter {
             scenes: vec![],
             workflow_error: None,
         })
+    }
+    fn launch(&mut self, target: &str) -> Result<()> {
+        if !deckhand_core::command::runnable(target) {
+            return Err(Error::Invalid("启动目标无效"));
+        }
+        crate::shortcuts::open(target)
     }
     fn execute(&mut self, c: &Command) -> Result<Option<f64>> {
         let id = || {
@@ -158,6 +182,50 @@ impl DeviceAdapter for WindowsAdapter {
             Flow::Output
         };
         match c.r#type.as_str() {
+            "audio.app.volume.set" | "audio.app.mute.set" => {
+                audio::sessions::set(id()?, value()?, c.r#type == "audio.app.mute.set")
+                    .map_err(device)?
+            }
+            "media.playpause" | "media.next" | "media.previous" => {
+                if self.media.is_none() {
+                    self.media = media::Worker::start(self.changed.clone());
+                }
+                if !self
+                    .media
+                    .as_ref()
+                    .is_some_and(|m| m.execute(c.r#type.clone()))
+                {
+                    return Err(Error::Invalid("当前没有可控制的媒体"));
+                }
+            }
+            "display.hdr.set" => display::set_hdr(id()?, value()? == 1.).map_err(device)?,
+            "power.mode.set" => power::set(id()?)?,
+            "system.awake.set" => {
+                if value()? == 0. {
+                    self.awake = None
+                } else if self.awake.is_none() {
+                    self.awake = Some(power::Awake::start()?)
+                }
+            }
+            "system.lock" => unsafe {
+                windows::Win32::System::Shutdown::LockWorkStation()
+                    .map_err(|_| Error::Invalid("无法锁屏"))?
+            },
+            "system.display.off" => {
+                use windows::Win32::{
+                    Foundation::{LPARAM, WPARAM},
+                    UI::WindowsAndMessaging::*,
+                };
+                unsafe {
+                    PostMessageW(
+                        Some(HWND_BROADCAST),
+                        WM_SYSCOMMAND,
+                        WPARAM(SC_MONITORPOWER as usize),
+                        LPARAM(2),
+                    )
+                    .map_err(|_| Error::Invalid("无法关闭屏幕"))?
+                }
+            }
             "audio.volume.set" | "audio.input.volume.set" => {
                 audio::set_volume(flow, value()? as f32 / 100.).map_err(device)?;
                 return Ok(Some((audio::read(flow).volume * 100.) as f64));

@@ -52,7 +52,22 @@ async fn with_deck<T: Send + 'static>(
 
 #[tauri::command]
 async fn deck_load(deck: State<'_, Deck>) -> Result<DeckProfile, String> {
-    with_deck(&deck, |store| Ok(store.load())).await
+    load_profile(&deck).await
+}
+
+async fn load_profile(deck: &Deck) -> Result<DeckProfile, String> {
+    let (profile, saved) =
+        with_deck(deck, |store| Ok((store.load(), store.has_saved_file()))).await?;
+    if !saved
+        && let Ok(Reply {
+            success: true,
+            state: Some(state),
+            ..
+        }) = host_call(Command::new("state.get")).await
+    {
+        return Ok(deckhand_core::deck::create_from_devices(&state.devices));
+    }
+    Ok(profile)
 }
 
 #[tauri::command]

@@ -53,6 +53,15 @@ fn simulated_pipe() {
             while !host::ping().await {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
+            let deck = Arc::new(Mutex::new(DeckStore::new(data_dir().unwrap())));
+            let profile = load_profile(&deck).await.unwrap();
+            assert!(
+                profile.pages[0]
+                    .widgets
+                    .iter()
+                    .any(|w| w.kind == "hdr" && w.target.as_deref() == Some("demo-display"))
+            );
+            assert!(!data_dir().unwrap().join("deck.json").exists());
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
             let stream = tokio::spawn(host::subscribe(move |s| {
                 let _ = tx.send(s);

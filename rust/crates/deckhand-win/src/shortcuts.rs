@@ -89,6 +89,9 @@ fn launch(target: &str) -> Result<()> {
     if !web && !Path::new(target).exists() {
         return Err(Invalid("快捷操作目标不存在"));
     }
+    open(target)
+}
+pub(crate) fn open(target: &str) -> Result<()> {
     let file = HSTRING::from(target);
     // Shell extensions can require an STA even when the host uses an MTA.
     thread::Builder::new()
@@ -96,7 +99,15 @@ fn launch(target: &str) -> Result<()> {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED)
                 .ok()
                 .map_err(|_| Invalid("快捷操作初始化失败"))?;
-            let code = ShellExecuteW(None, None, &file, None, None, SW_SHOWNORMAL).0 as isize;
+            let code = ShellExecuteW(
+                None,
+                windows_core::w!("open"),
+                &file,
+                None,
+                None,
+                SW_SHOWNORMAL,
+            )
+            .0 as isize;
             CoUninitialize();
             if code <= 32 {
                 Err(Device(format!("快捷操作启动失败：{code}")))

@@ -21,6 +21,10 @@ fn sample(host: &Host, phase: &str) -> io::Result<()> {
             $p = Get-Process -Id {}
             'working_set={{0}} private_bytes={{1}} threads={{2}} modules={{3}}' -f $p.WorkingSet64, $p.PrivateMemorySize64, $p.Threads.Count, $p.Modules.Count
             ($p.Modules.ModuleName -match 'audio|bluetooth|mmdevapi|winrt|devices|combase|dxva2') -join ', '
+            $cpu = $p.TotalProcessorTime.TotalMilliseconds
+            Start-Sleep -Seconds 2
+            $p.Refresh()
+            'idle_cpu_ms_in_2s={{0}}' -f ($p.TotalProcessorTime.TotalMilliseconds - $cpu)
         "#, host.child.id()))
         .status()?;
     if !status.success() {

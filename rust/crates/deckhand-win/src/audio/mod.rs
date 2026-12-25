@@ -1,5 +1,6 @@
 //! Windows Core Audio. All COM objects stay in the apartment that created them.
 mod policy;
+pub(crate) mod sessions;
 mod watch;
 pub use watch::{Event, Subscription, watch, watch_with_volume};
 
@@ -44,6 +45,8 @@ impl Role {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("找不到该应用的音频会话")]
+    NoSession,
     #[error("只读模式已阻止设备写入")]
     ReadOnly,
     #[error("音频设备操作失败（{code:?}）", code = .0.code())]

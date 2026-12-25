@@ -47,6 +47,8 @@ pub struct DisplayItem {
     pub top: i32,
     pub width: i32,
     pub height: i32,
+    #[serde(default)]
+    pub hdr_supported: bool,
     pub brightness_supported: bool,
     pub minimum: u32,
     pub current: u32,
@@ -59,6 +61,14 @@ pub struct DisplayItem {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct DeviceState {
+    #[serde(default)]
+    pub apps: Vec<AppSession>,
+    #[serde(default)]
+    pub media: Option<MediaState>,
+    #[serde(default)]
+    pub power: Option<PowerState>,
+    #[serde(default)]
+    pub keep_awake: bool,
     pub audio: AudioSnapshot,
     pub displays: Vec<DisplayItem>,
     pub bluetooth: Vec<BluetoothItem>,
@@ -219,6 +229,18 @@ pub struct DeckWidget {
     pub text: Option<String>,
     #[serde(default = "mint")]
     pub accent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_label: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_value: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -356,4 +378,32 @@ pub(crate) fn now() -> String {
         t.minute(),
         t.second()
     )
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AppSession {
+    pub id: String,
+    pub name: String,
+    pub process_name: String,
+    pub volume: f32,
+    pub muted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct MediaState {
+    pub title: String,
+    pub artist: String,
+    pub app: String,
+    pub playing: bool,
+    pub can_previous: bool,
+    pub can_next: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct PowerState {
+    pub mode: String,
+    pub on_battery: bool,
 }

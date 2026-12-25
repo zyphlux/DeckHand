@@ -198,3 +198,25 @@ pub(super) fn set(path: &str, nits: f64, deadline: Instant) -> Result<f64> {
     }
     Err(Error::Device("SDR 白电平写入后回读不一致，请刷新"))
 }
+
+pub(super) fn hdr(path: &str, enabled: bool, deadline: Instant) -> Result<()> {
+    let t = unique(path)?;
+    if t.state.hdr_supported != Some(true) {
+        return Err(Error::Device("显示器不支持 HDR"));
+    }
+    let mut packet = DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE {
+        header: header::<DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>(
+            DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE,
+            t.adapter,
+            t.id,
+        ),
+        ..Default::default()
+    };
+    packet.Anonymous.value = u32::from(enabled);
+    check(deadline)?;
+    let code = unsafe { DisplayConfigSetDeviceInfo(ptr::from_ref(&packet).cast()) };
+    if code != 0 {
+        return Err(Error::Windows("无法切换 HDR", code));
+    }
+    Ok(())
+}

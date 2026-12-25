@@ -15,6 +15,7 @@ pub enum Event {
     Removed,
     PropertyChanged,
     VolumeChanged,
+    SessionsChanged,
 }
 
 #[implement(IMMNotificationClient)]
@@ -137,6 +138,9 @@ fn start(mut handler: impl FnMut(Event) + Send + 'static, volume: bool) -> Resul
             let client: IMMNotificationClient = Client(sender.clone()).into();
             unsafe { en.RegisterEndpointNotificationCallback(&client)? };
             let registration = Registration(en, client);
+            let mut sessions = volume
+                .then(|| super::sessions::watch(&sender).ok())
+                .flatten();
             let mut bindings = volume.then(|| masters(&registration.0, &sender));
             ready.send(()).map_err(|_| Error::Stopped)?;
             while let Ok(Some(event)) = rx.recv() {
@@ -151,8 +155,21 @@ fn start(mut handler: impl FnMut(Event) + Send + 'static, volume: bool) -> Resul
                 {
                     *current = masters(&registration.0, &sender);
                 }
+                if volume
+                    && matches!(
+                        event,
+                        Event::SessionsChanged
+                            | Event::DefaultChanged(Flow::Output, Role::Multimedia)
+                            | Event::StateChanged
+                            | Event::Added
+                            | Event::Removed
+                    )
+                {
+                    sessions = super::sessions::watch(&sender).ok();
+                }
                 handler(event);
             }
+            drop(sessions);
             Ok(())
         })
     })?;
