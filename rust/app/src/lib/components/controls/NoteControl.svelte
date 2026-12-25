@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { DeckProfile, DeckWidget } from "$lib/api/types";
   import type { StackedPlacement } from "$lib/deck/rules";
-  import { t } from "$lib/i18n/index.svelte";
+  import { isSystemWidgetTitle, t } from "$lib/i18n/index.svelte";
   import ControlFrame from "./ControlFrame.svelte";
 
   interface Props {
@@ -11,6 +11,8 @@
     editing: boolean;
     selected: boolean;
     onSelect?: (id: string, viaKeyboard: boolean) => void;
+    onOpenInspector?: (id: string) => void;
+    onContextMenu?: (widget: DeckWidget, x: number, y: number) => void;
     onStartMove?: (widget: DeckWidget, e: PointerEvent) => void;
     onStartResize?: (widget: DeckWidget, e: PointerEvent) => void;
   }
@@ -22,12 +24,18 @@
     editing,
     selected,
     onSelect,
+    onOpenInspector,
+    onContextMenu,
     onStartMove,
     onStartResize,
   }: Props = $props();
 
   const text = $derived(widget.Text?.trim() ?? "");
-  const title = $derived(widget.ShowLabel !== false ? widget.Title.trim() : "");
+  const title = $derived(
+    widget.ShowLabel !== false && !isSystemWidgetTitle(widget.Title)
+      ? widget.Title.trim()
+      : ""
+  );
   const effectiveHeight = $derived(stackedPlacement ? stackedPlacement.height : widget.Height);
   const multiLine = $derived(effectiveHeight >= 2);
 </script>
@@ -41,6 +49,8 @@
   ariaLabel={title || t("kinds.note.label")}
   tooltip={text || undefined}
   {onSelect}
+  {onOpenInspector}
+  {onContextMenu}
   {onStartMove}
   {onStartResize}
 >

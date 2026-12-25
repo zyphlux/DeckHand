@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { DeckProfile, DeckWidget, DeviceState } from "$lib/api/types";
   import type { StackedPlacement } from "$lib/deck/rules";
-  import { t } from "$lib/i18n/index.svelte";
+  import { isSystemWidgetTitle, t } from "$lib/i18n/index.svelte";
   import ControlFrame from "./ControlFrame.svelte";
   import MixerRow from "./MixerRow.svelte";
 
@@ -13,6 +13,8 @@
     editing: boolean;
     selected: boolean;
     onSelect?: (id: string, viaKeyboard: boolean) => void;
+    onOpenInspector?: (id: string) => void;
+    onContextMenu?: (widget: DeckWidget, x: number, y: number) => void;
     onStartMove?: (widget: DeckWidget, e: PointerEvent) => void;
     onStartResize?: (widget: DeckWidget, e: PointerEvent) => void;
   }
@@ -25,17 +27,18 @@
     editing,
     selected,
     onSelect,
+    onOpenInspector,
+    onContextMenu,
     onStartMove,
     onStartResize,
   }: Props = $props();
 
   const apps = $derived(devices.Apps ?? []);
   const showValue = $derived(widget.ShowValue !== false);
-  const customHeading = $derived(
-    widget.ShowLabel !== false && widget.Title.trim().length > 0
-      ? widget.Title.trim()
-      : ""
+  const customTitle = $derived(
+    isSystemWidgetTitle(widget.Title) ? "" : widget.Title.trim()
   );
+  const customHeading = $derived(widget.ShowLabel !== false ? customTitle : "");
 </script>
 
 <ControlFrame
@@ -44,8 +47,10 @@
   {stackedPlacement}
   {editing}
   {selected}
-  ariaLabel={widget.Title.trim() || t("kinds.mixer.label")}
+  ariaLabel={customTitle || t("kinds.mixer.label")}
   {onSelect}
+  {onOpenInspector}
+  {onContextMenu}
   {onStartMove}
   {onStartResize}
 >

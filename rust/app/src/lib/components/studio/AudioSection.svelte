@@ -3,6 +3,7 @@
   import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Fader from "$lib/components/Fader.svelte";
+  import MixerRow from "$lib/components/controls/MixerRow.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -17,6 +18,7 @@
   const defaultOut = $derived(audio.Devices.find((d) => d.IsDefault) ?? null);
   const input = $derived(devices.Input);
   const defaultMic = $derived(input?.Devices.find((d) => d.IsDefault) ?? null);
+  const apps = $derived(devices.Apps ?? []);
   const comms = $derived(devices.CommsSync);
 
   async function runAction(fn: () => Promise<void>, successToast?: string): Promise<void> {
@@ -59,14 +61,6 @@
       await appStore.sendCommand("audio.input.mute.set", null, input.Muted ? 0 : 1);
     });
   }
-
-  async function toggleComms(which: "output" | "input"): Promise<void> {
-    if (!comms) return;
-    const current = which === "output" ? comms.Output : comms.Input;
-    await runAction(async () => {
-      await appStore.sendCommand("audio.commsync.set", which, current ? 0 : 1);
-    });
-  }
 </script>
 
 <div class="studio-grid">
@@ -77,7 +71,7 @@
         <span class="panel__icon panel__icon--accent">
           <Icon name="output-volume" />
         </span>
-        <h2 class="panel__title">{t("studio.audio.outputTitle")}</h2>
+        <h3 class="panel__title">{t("studio.audio.outputTitle")}</h3>
       </div>
       {#if audio.Muted}
         <span class="tag tag--danger">{t("studio.audio.muted")}</span>
@@ -186,7 +180,7 @@
         <span class="panel__icon panel__icon--sage">
           <Icon name="input-volume" />
         </span>
-        <h2 class="panel__title">{t("studio.audio.micTitle")}</h2>
+        <h3 class="panel__title">{t("studio.audio.micTitle")}</h3>
       </div>
       {#if !input || !defaultMic}
         <span class="tag">{t("studio.audio.noDevice")}</span>
@@ -269,93 +263,87 @@
     {/if}
   </article>
 
-  <!-- Communication device sync panel -->
+  <!-- Per-app volumes panel (spec §8.2) -->
   <article class="panel panel--full">
     <div class="panel__head">
       <div class="panel__title-group">
-        <span class="panel__icon panel__icon--sage">
-          <Icon name="sync" />
+        <span class="panel__icon panel__icon--accent">
+          <Icon name="mixer" />
         </span>
-        <h2 class="panel__title">{t("studio.audio.commsTitle")}</h2>
+        <h3 class="panel__title">{t("devices.audio.appVolumesTitle")}</h3>
       </div>
-      {#if comms}
-        <span class={["tag", { "tag--sage": comms.Output || comms.Input }]}>
-          {comms.Output || comms.Input
-            ? t("studio.audio.syncEnabled")
-            : t("studio.audio.syncDisabled")}
-        </span>
-      {/if}
+
+      <button
+        type="button"
+        class="btn btn--ghost"
+        onclick={() => void appStore.pinToDeck("mixer", null, t("kinds.mixer.label"))}
+      >
+        <Icon name="pin" size="sm" />
+        <span>{t("devices.audio.pinMixer")}</span>
+      </button>
     </div>
 
-    <p class="panel__prose">
-      {t("studio.audio.commsDesc")}
-    </p>
-
-    {#if !comms}
-      <p class="notice-inline">{t("studio.audio.commsUnavailable")}</p>
+    {#if apps.length === 0}
+      <p class="panel__prose">{t("devices.audio.appVolumesEmpty")}</p>
     {:else}
-      <div class="sync-list">
-        <button
-          type="button"
-          class="sync-row"
-          role="switch"
-          aria-checked={comms.Output}
-          disabled={busy}
-          onclick={() => void toggleComms("output")}
-        >
-          <div class="sync-row__info">
-            <span class="sync-row__title">{t("studio.audio.commsOutputTitle")}</span>
-            <span class="sync-row__sub">
-              {t("studio.audio.commsCurrent", { name: comms.OutputDevice ?? t("common.unknown") })}
-            </span>
+      <div class="app-mixer-list">
+        {#each apps as app (app.Id)}
+          <div class="app-mixer-item">
+            <div class="app-mixer-item__row">
+              <MixerRow {app} showValue={true} disabled={false} />
+            </div>
+            <button
+              type="button"
+              class="btn btn--ghost btn--icon"
+              title={t("common.pinToDeck")}
+              aria-label={t("common.pinNamedToDeck", { name: app.Name })}
+              onclick={() => void appStore.pinToDeck("app-volume", app.Id, app.Name)}
+            >
+              <Icon name="pin" size="sm" />
+            </button>
           </div>
-          <span class="switch" data-checked={comms.Output} aria-hidden="true"></span>
-        </button>
-
-        <button
-          type="button"
-          class="sync-row"
-          role="switch"
-          aria-checked={comms.Input}
-          disabled={busy}
-          onclick={() => void toggleComms("input")}
-        >
-          <div class="sync-row__info">
-            <span class="sync-row__title">{t("studio.audio.commsInputTitle")}</span>
-            <span class="sync-row__sub">
-              {t("studio.audio.commsCurrent", { name: comms.InputDevice ?? t("common.unknown") })}
-            </span>
-          </div>
-          <span class="switch" data-checked={comms.Input} aria-hidden="true"></span>
-        </button>
+        {/each}
       </div>
-
-      {#if comms.Error}
-        <div class="advisory advisory--danger" role="alert">
-          <Icon name="alert" size="sm" />
-          <span>{hostError(null, comms.Error)}</span>
-        </div>
-      {/if}
-
-      {#if comms.ExternalService}
-        <div class="advisory" role="note">
-          <span class="advisory__icon">
-            <Icon name="alert" size="sm" />
-          </span>
-          <span>
-            {t("studio.audio.commsExternalWarning")}
-          </span>
-        </div>
-      {/if}
     {/if}
   </article>
+
+  <!-- Link to Communication device sync in Settings -->
+  <div class="comms-link-bar panel--full">
+    <div class="comms-link-bar__info">
+      <span class="panel__icon panel__icon--sage">
+        <Icon name="sync" size="sm" />
+      </span>
+      <div class="comms-link-bar__text">
+        <div class="comms-link-bar__head">
+          <span class="comms-link-bar__title">{t("studio.audio.commsTitle")}</span>
+          {#if comms}
+            <span class={["tag", { "tag--sage": comms.Output || comms.Input }]}>
+              {comms.Output || comms.Input
+                ? t("studio.audio.syncEnabled")
+                : t("studio.audio.syncDisabled")}
+            </span>
+          {/if}
+        </div>
+        <span class="comms-link-bar__desc">{t("devices.audio.commsLinkDesc")}</span>
+      </div>
+    </div>
+
+    <button
+      type="button"
+      class="btn"
+      onclick={() => appStore.navigate("settings", "comms")}
+    >
+      <span>{t("devices.audio.openCommsSettings")}</span>
+      <Icon name="chevron-right" size="xs" />
+    </button>
+  </div>
 </div>
 
 <style>
   .studio-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--sp-4);
+    gap: var(--sp-3);
     align-items: start;
   }
 
@@ -364,7 +352,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-panel);
     box-shadow: inset 0 1px 0 var(--edge-highlight);
-    padding: 18px 20px;
+    padding: 16px 18px;
     display: flex;
     flex-direction: column;
     gap: var(--sp-3);
@@ -392,6 +380,7 @@
   .panel__icon {
     display: inline-flex;
     color: var(--text-secondary);
+    flex-shrink: 0;
   }
 
   .panel__icon--accent {
@@ -404,7 +393,7 @@
 
   .panel__title {
     margin: 0;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
   }
 
@@ -413,7 +402,7 @@
     max-width: 68ch;
     font-size: var(--type-body);
     color: var(--text-secondary);
-    line-height: 1.55;
+    line-height: 1.5;
   }
 
   .device-list {
@@ -431,7 +420,7 @@
   .device-select {
     flex: 1;
     min-width: 0;
-    min-height: 44px;
+    min-height: 42px;
     padding: 0 12px;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);
@@ -519,56 +508,77 @@
     padding-top: var(--sp-1);
   }
 
-  .sync-list {
+  .app-mixer-list {
     display: flex;
     flex-direction: column;
-    gap: var(--sp-2);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-inset);
+    --ctrl-accent: var(--tile-blue);
+    --ctrl-solid: var(--tile-blue-solid);
   }
 
-  .sync-row {
-    width: 100%;
+  .app-mixer-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding-right: 6px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .app-mixer-item:last-child {
+    border-bottom: none;
+  }
+
+  .app-mixer-item__row {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+
+  .comms-link-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--sp-3);
-    min-height: 52px;
-    padding: 10px 14px;
-    border-radius: var(--radius-control);
-    background: var(--bg-inset);
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    border-radius: var(--radius-panel);
+    background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
-    text-align: left;
   }
 
-  .sync-row:hover:not(:disabled) {
-    border-color: var(--border-strong);
+  .comms-link-bar__info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 240px;
   }
 
-  .sync-row__info {
+  .comms-link-bar__text {
     display: flex;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
   }
 
-  .sync-row__title {
+  .comms-link-bar__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .comms-link-bar__title {
     font-size: var(--type-body);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--text-primary);
   }
 
-  .sync-row__sub {
+  .comms-link-bar__desc {
     font-size: var(--type-caption);
     color: var(--text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .advisory__icon {
-    display: inline-flex;
-    color: var(--ochre);
-    margin-top: 2px;
-    flex-shrink: 0;
+    line-height: 1.4;
   }
 
   @media (max-width: 859px) {

@@ -46,7 +46,7 @@
       <span class="panel__icon">
         <Icon name="performance" />
       </span>
-      <h2 class="panel__title">{t("studio.performance.title")}</h2>
+      <h3 class="panel__title">{t("studio.performance.title")}</h3>
     </div>
     <span class="tag tabular">{sampledTime}</span>
   </div>
@@ -117,7 +117,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-panel);
     box-shadow: inset 0 1px 0 var(--edge-highlight);
-    padding: 18px 20px;
+    padding: 16px 18px;
     display: flex;
     flex-direction: column;
     gap: var(--sp-4);

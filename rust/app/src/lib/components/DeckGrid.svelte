@@ -30,6 +30,8 @@
     flipSeq?: number;
     flyout?: boolean;
     onSelectWidget?: (id: string, viaKeyboard: boolean) => void;
+    onOpenInspector?: (id: string) => void;
+    onContextMenu?: (widget: DeckWidget, x: number, y: number) => void;
     onUpdateWidget?: (widget: DeckWidget) => void;
     onDropKind?: (kind: string, col: number, row: number) => void;
     onReject?: (message: string) => void;
@@ -49,6 +51,8 @@
     flipSeq = 0,
     flyout = false,
     onSelectWidget,
+    onOpenInspector,
+    onContextMenu,
     onUpdateWidget,
     onDropKind,
     onReject,
@@ -356,6 +360,8 @@
         {editing}
         selected={editing && widget.Id === selectedWidgetId}
         onSelect={handleSelect}
+        {onOpenInspector}
+        {onContextMenu}
         onStartMove={(w, e) => beginDrag("move", w, e)}
         onStartResize={(w, e) => beginDrag("resize", w, e)}
       />

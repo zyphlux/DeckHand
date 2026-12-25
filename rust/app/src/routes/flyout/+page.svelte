@@ -3,10 +3,10 @@
   import { openWindow, setPendingEditTarget, shouldUseMock } from "$lib/api/client";
   import type { DeckPage } from "$lib/api/types";
   import { BUILTIN_FLYOUT_PAGE } from "$lib/deck/rules";
-  import { hostError, t } from "$lib/i18n/index.svelte";
+  import { displayPageName, formatTimeShort, hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
-  import PanelHeader from "$lib/components/PanelHeader.svelte";
+  import ViewTopBar from "$lib/components/shell/ViewTopBar.svelte";
   import DeckGrid from "$lib/components/DeckGrid.svelte";
 
   let now = $state(new Date());
@@ -23,8 +23,9 @@
     profile ? (flyoutPage ?? BUILTIN_FLYOUT_PAGE) : null
   );
   const flyoutTitle = $derived(
-    flyoutPage ? flyoutPage.Name : t("flyout.defaultPageName")
+    flyoutPage ? displayPageName(flyoutPage.Name) : t("flyout.defaultPageName")
   );
+  const timeText = $derived(formatTimeShort(now));
 
   const hasPerfWidget = $derived(
     Boolean(displayPage?.Widgets.some((w) => w.Kind === "performance"))
@@ -44,23 +45,41 @@
     return () => clearInterval(timer);
   });
 
+  function buildPreservedParams(): URLSearchParams {
+    const next = new URLSearchParams();
+    if (typeof window !== "undefined") {
+      const cur = new URLSearchParams(window.location.search);
+      if (cur.has("mock")) next.set("mock", cur.get("mock") ?? "1");
+      const theme = cur.get("theme");
+      if (theme) next.set("theme", theme);
+      const lang = cur.get("lang");
+      if (lang) next.set("lang", lang);
+    }
+    return next;
+  }
+
   function openFlyoutEditor(): void {
     const editTarget = flyoutPage ? flyoutPage.Id : "flyout";
     if (shouldUseMock()) {
-      const next = new URLSearchParams();
-      if (typeof window !== "undefined") {
-        const cur = new URLSearchParams(window.location.search);
-        if (cur.has("mock")) next.set("mock", cur.get("mock") ?? "1");
-        const theme = cur.get("theme");
-        if (theme) next.set("theme", theme);
-        const lang = cur.get("lang");
-        if (lang) next.set("lang", lang);
-      }
+      const next = buildPreservedParams();
+      next.set("view", "control");
       next.set("edit", editTarget);
       void goto(`/?${next.toString()}`);
     } else {
       setPendingEditTarget(editTarget);
-      void openWindow("main").catch((err) =>
+      void openWindow("main", "control").catch((err) =>
+        appStore.showToast(hostError(null, err instanceof Error ? err.message : undefined), true)
+      );
+    }
+  }
+
+  function openMainWindow(): void {
+    if (shouldUseMock()) {
+      const next = buildPreservedParams();
+      next.set("view", "control");
+      void goto(`/?${next.toString()}`);
+    } else {
+      void openWindow("main", "control").catch((err) =>
         appStore.showToast(hostError(null, err instanceof Error ? err.message : undefined), true)
       );
     }
@@ -68,22 +87,27 @@
 </script>
 
 <svelte:head>
-  <title>{t("header.flyoutTitle")}</title>
+  <title>DeckHand</title>
 </svelte:head>
 
 <section class="flyout-stage" aria-label={t("header.flyoutAria")}>
   <div class="flyout-shell">
-    <PanelHeader
-      pages={[]}
-      activePageId={displayPage?.Id ?? ""}
-      homePageId={profile?.HomePageId ?? ""}
-      {now}
-      editing={false}
-      flyout={true}
-      {flyoutTitle}
-      onSelectPage={() => {}}
-      onEnterEdit={openFlyoutEditor}
-    />
+    <ViewTopBar title={flyoutTitle}>
+      {#snippet actions()}
+        <span class="header-time tabular" aria-label={t("header.currentTime")}>{timeText}</span>
+
+        <button
+          type="button"
+          class="header-icon-btn"
+          title={t("header.editPanel")}
+          aria-label={t("header.editPanel")}
+          disabled={!appStore.deck}
+          onclick={openFlyoutEditor}
+        >
+          <Icon name="edit" size="sm" />
+        </button>
+      {/snippet}
+    </ViewTopBar>
 
     <main class="flyout-body">
       {#if appStore.loading && !appStore.devices}
@@ -114,6 +138,13 @@
         {/if}
       {/if}
     </main>
+
+    <footer class="flyout-foot">
+      <button type="button" class="open-main-link" onclick={openMainWindow}>
+        <span>{t("flyout.openDeckHand")}</span>
+        <Icon name="external-link" size="xs" />
+      </button>
+    </footer>
   </div>
 </section>
 
@@ -138,6 +169,37 @@
     flex-direction: column;
     background: var(--bg-canvas);
     overflow: hidden;
+  }
+
+  .header-time {
+    font-size: 12px;
+    color: var(--text-muted);
+    padding: 0 4px;
+    user-select: none;
+    white-space: nowrap;
+  }
+
+  .header-icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    transition:
+      background-color var(--dur-state) var(--ease-snap),
+      color var(--dur-state) var(--ease-snap);
+  }
+
+  .header-icon-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .header-icon-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
 
   .flyout-body {
@@ -179,6 +241,36 @@
   .flyout-customize-hint:hover {
     border-color: var(--border-strong);
     background: var(--bg-surface);
+    color: var(--text-primary);
+  }
+
+  .flyout-foot {
+    padding: 6px 8px;
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    display: flex;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .open-main-link {
+    width: 100%;
+    height: 30px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: var(--type-caption);
+    font-weight: 500;
+    color: var(--text-secondary);
+    transition:
+      background-color var(--dur-state) var(--ease-snap),
+      color var(--dur-state) var(--ease-snap);
+  }
+
+  .open-main-link:hover {
+    background: var(--bg-hover);
     color: var(--text-primary);
   }
 </style>

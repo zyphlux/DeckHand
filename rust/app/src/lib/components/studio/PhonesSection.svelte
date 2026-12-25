@@ -12,6 +12,13 @@
 
   let busy = $state(false);
   const linked = $derived(devices.ConnectedBluetoothId !== null);
+  const statusText = $derived(
+    devices.BluetoothStatus
+      ? hostError(null, devices.BluetoothStatus)
+      : linked
+        ? t("studio.phones.audioConnected")
+        : t("studio.phones.waitingConnection")
+  );
   const phoneItems = $derived(
     devices.Bluetooth.map((phone) => ({
       phone,
@@ -48,10 +55,10 @@
         <span class="panel__icon panel__icon--sage">
           <Icon name="bluetooth" />
         </span>
-        <h2 class="panel__title">{t("studio.phones.receiverTitle")}</h2>
+        <h3 class="panel__title">{t("studio.phones.receiverTitle")}</h3>
       </div>
       <span class={["tag", { "tag--sage": linked }]}>
-        {linked ? t("studio.phones.audioConnected") : t("studio.phones.waitingConnection")}
+        {statusText}
       </span>
     </div>
 
@@ -92,7 +99,7 @@
           <span class={["panel__icon", { "panel__icon--sage": connected }]}>
             <Icon name="phone" />
           </span>
-          <h2 class="panel__title">{phone.Name}</h2>
+          <h3 class="panel__title">{phone.Name}</h3>
         </div>
         <span class={["tag", { "tag--sage": connected }]}>
           {connected ? t("studio.phones.connected") : t("studio.phones.paired")}
@@ -138,7 +145,7 @@
         <span class="panel__icon">
           <Icon name="sync" />
         </span>
-        <h2 class="panel__title">{t("studio.phones.lanRemoteTitle")}</h2>
+        <h3 class="panel__title">{t("studio.phones.lanRemoteTitle")}</h3>
       </div>
       <span class="tag">{t("studio.phones.comingSoon")}</span>
     </div>

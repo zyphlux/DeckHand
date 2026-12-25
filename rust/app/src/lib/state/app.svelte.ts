@@ -23,6 +23,7 @@ import {
 } from "$lib/deck/rules";
 import {
   detectSystemLocale,
+  displayPageName,
   formatTimeLong,
   hostError,
   setLocale,
@@ -30,6 +31,58 @@ import {
 } from "$lib/i18n/index.svelte";
 
 export type ThemeMode = "dark" | "light";
+export type MainView = "control" | "devices" | "automate" | "settings";
+
+export const MAIN_VIEWS: readonly MainView[] = [
+  "control",
+  "devices",
+  "automate",
+  "settings",
+] as const;
+
+const LAST_VIEW_STORAGE_KEY = "deckhand.last-view";
+const LAST_PAGE_STORAGE_KEY = "deckhand.last-page";
+
+export function parseViewTarget(
+  raw: string | null | undefined
+): { view: MainView; section: string | null } | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return null;
+  const [head, ...rest] = trimmed.split("/");
+  const section = rest.length > 0 && rest[0].length > 0 ? rest[0] : null;
+  if (head === "control" || head === "devices" || head === "automate" || head === "settings") {
+    return { view: head, section };
+  }
+  if (head === "studio") {
+    if (section === "scenes" || section === "actions") {
+      return { view: "automate", section };
+    }
+    if (section === "phones") {
+      return { view: "devices", section: "bluetooth" };
+    }
+    return { view: "devices", section };
+  }
+  return null;
+}
+
+function readStorage(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
 
 function formatObserved(iso: string): string {
   const date = new Date(iso);
@@ -44,6 +97,11 @@ class AppStore {
   envelope = $state<StateEnvelope | null>(null);
   deck = $state<DeckProfile | null>(null);
   activePageId = $state<string>("");
+  activeView = $state<MainView>("control");
+  activeSection = $state<string | null>(null);
+  navigationSeq = $state<number>(0);
+  pendingEditTarget = $state<string | null>(null);
+  controlEditDirty = $state<boolean>(false);
   metrics = $state<MetricsSnapshot | null>(null);
   private metricsErrorRaw = $state<string | null>(null);
   loading = $state<boolean>(true);
@@ -52,13 +110,23 @@ class AppStore {
   toastError = $state<boolean>(false);
   toastVisible = $state<boolean>(false);
 
-  private initialized = false;
+  private initialized = $state<boolean>(false);
   private unsubscribeState: Promise<() => void> | null = null;
   private unsubscribeUiSettings: Promise<() => void> | null = null;
+  private unsubscribeNavigate: Promise<() => void> | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private samplingMetrics = false;
   private urlThemeOverride: ThemeMode | null = null;
   private urlLangOverride: UiLocale | null = null;
+
+  constructor() {
+    this.applyUrlOverrides();
+    this.initNavigationState();
+  }
+
+  get isInitialized(): boolean {
+    return this.initialized;
+  }
 
   devices = $derived(this.envelope?.Devices ?? null);
   hostError = $derived(
@@ -77,12 +145,17 @@ class AppStore {
     this.initialized = true;
 
     this.applyUrlOverrides();
+    this.initNavigationState();
 
     const client = getClient();
     this.unsubscribeUiSettings = client
       .onUiSettings((view) => this.applyUiSettings(view, false))
       .catch(() => () => {});
     void this.unsubscribeUiSettings.then(() => this.loadUiSettings());
+
+    this.unsubscribeNavigate = client
+      .onNavigate((rawView) => this.navigateBySpec(rawView))
+      .catch(() => () => {});
 
     this.unsubscribeState = client.onState((next) => this.applyState(next)).catch(() => {
       this.showToast(t("errors.subscribeFailed"), true);
@@ -104,6 +177,61 @@ class AppStore {
     if (paramLang === "en" || paramLang === "zh-CN") {
       this.urlLangOverride = paramLang;
       setLocale(paramLang);
+    }
+  }
+
+  private initNavigationState(): void {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const editParam = params.get("edit");
+    if (params.has("edit") && editParam !== "0") {
+      this.activeView = "control";
+      this.activeSection = null;
+      writeStorage(LAST_VIEW_STORAGE_KEY, "control");
+      return;
+    }
+    const fromQuery = parseViewTarget(params.get("view"));
+    if (fromQuery) {
+      this.activeView = fromQuery.view;
+      this.activeSection = fromQuery.section;
+      writeStorage(LAST_VIEW_STORAGE_KEY, fromQuery.view);
+      return;
+    }
+    const stored = parseViewTarget(readStorage(LAST_VIEW_STORAGE_KEY));
+    if (stored) {
+      this.activeView = stored.view;
+      this.activeSection = null;
+    }
+  }
+
+  navigate(view: MainView, section: string | null = null): void {
+    this.activeView = view;
+    this.activeSection = section;
+    this.navigationSeq += 1;
+    writeStorage(LAST_VIEW_STORAGE_KEY, view);
+  }
+
+  navigateBySpec(raw: string): void {
+    const parsed = parseViewTarget(raw);
+    if (!parsed) return;
+    this.navigate(parsed.view, parsed.section);
+  }
+
+  openControlEdit(target: string): void {
+    this.pendingEditTarget = target;
+    this.navigate("control", null);
+  }
+
+  consumeInAppEditTarget(): string | null {
+    const target = this.pendingEditTarget;
+    this.pendingEditTarget = null;
+    return target;
+  }
+
+  setActivePage(pageId: string): void {
+    this.activePageId = pageId;
+    if (pageId) {
+      writeStorage(LAST_PAGE_STORAGE_KEY, pageId);
     }
   }
 
@@ -234,7 +362,12 @@ class AppStore {
       const profile = await client.loadDeck();
       this.deck = profile;
       if (!this.activePageId || !profile.Pages.some((p) => p.Id === this.activePageId)) {
-        this.activePageId = profile.HomePageId;
+        const storedPage = readStorage(LAST_PAGE_STORAGE_KEY);
+        if (storedPage && profile.Pages.some((p) => p.Id === storedPage)) {
+          this.activePageId = storedPage;
+        } else {
+          this.activePageId = profile.HomePageId;
+        }
       }
     } catch (err) {
       this.showToast(
@@ -256,7 +389,7 @@ class AppStore {
     }
     this.deck = prepared;
     if (!prepared.Pages.some((p) => p.Id === this.activePageId)) {
-      this.activePageId = prepared.HomePageId;
+      this.setActivePage(prepared.HomePageId);
     }
   }
 
@@ -312,8 +445,8 @@ class AppStore {
     }
   }
 
-  /** Pin a control from Studio onto the currently visible deck page (or home page). */
-  async pinToDeck(kind: string, target: string | null, title: string): Promise<void> {
+  /** Pin a control onto the currently visible deck page (or home page). */
+  async pinToDeck(kind: string, target: string | null, displayTitle: string): Promise<void> {
     if (!this.deck) {
       await this.loadDeck();
     }
@@ -340,7 +473,7 @@ class AppStore {
     const widget: DeckWidget = {
       Id: newUuid(),
       Kind: kind,
-      Title: title.trim() || getKindLabel(kind),
+      Title: "",
       X: spot.X,
       Y: spot.Y,
       Width: width,
@@ -358,7 +491,12 @@ class AppStore {
 
     try {
       await this.saveDeck(result.profile);
-      this.showToast(t("deck.pinned", { title: widget.Title, page: page.Name }));
+      this.showToast(
+        t("deck.pinned", {
+          title: displayTitle.trim() || getKindLabel(kind),
+          page: displayPageName(page.Name),
+        })
+      );
     } catch (err) {
       this.showToast(
         err instanceof Error ? hostError(null, err.message) : t("deck.pinSaveFailed"),
@@ -371,10 +509,13 @@ class AppStore {
     this.initialized = false;
     const pendingState = this.unsubscribeState;
     const pendingSettings = this.unsubscribeUiSettings;
+    const pendingNav = this.unsubscribeNavigate;
     this.unsubscribeState = null;
     this.unsubscribeUiSettings = null;
+    this.unsubscribeNavigate = null;
     if (pendingState) await Promise.resolve((await pendingState)());
     if (pendingSettings) await Promise.resolve((await pendingSettings)());
+    if (pendingNav) await Promise.resolve((await pendingNav)());
   }
 }
 

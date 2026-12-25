@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { DeckPage } from "$lib/api/types";
-  import { t } from "$lib/i18n/index.svelte";
+  import { displayPageName, t } from "$lib/i18n/index.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -11,7 +11,7 @@
     dotsOnly?: boolean;
     onSelectPage: (id: string, dir: "next" | "prev" | null) => void;
     onAddPage?: () => void;
-    onOpenPageSettings?: () => void;
+    onPageContextMenu?: (page: DeckPage, x: number, y: number) => void;
   }
 
   let {
@@ -22,40 +22,103 @@
     dotsOnly = false,
     onSelectPage,
     onAddPage,
-    onOpenPageSettings,
+    onPageContextMenu,
   }: Props = $props();
+
+  const LONG_PRESS_MS = 500;
+  let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+  let longPressStart = { x: 0, y: 0 };
+  let suppressClick = false;
+
+  $effect(() => {
+    return () => {
+      if (longPressTimer !== null) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
+  });
 
   const currentIndex = $derived(pages.findIndex((p) => p.Id === activePageId));
   const pageItems = $derived(
     pages.map((page) => ({
       page,
+      label: displayPageName(page.Name),
       active: page.Id === activePageId,
       isHome: page.Id === homePageId,
     }))
   );
 
+  function cancelLongPress(): void {
+    if (longPressTimer !== null) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  }
+
   function selectById(nextId: string): void {
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
     if (nextId === activePageId) return;
     const oldIdx = currentIndex;
     const newIdx = pages.findIndex((p) => p.Id === nextId);
     const dir = oldIdx >= 0 && newIdx >= 0 ? (newIdx > oldIdx ? "next" : "prev") : null;
     onSelectPage(nextId, dir);
   }
+
+  function handleTabContextMenu(page: DeckPage, e: MouseEvent): void {
+    if (!onPageContextMenu) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cancelLongPress();
+    onPageContextMenu(page, e.clientX, e.clientY);
+  }
+
+  function handleTabPointerDown(page: DeckPage, e: PointerEvent): void {
+    if (!onPageContextMenu || e.button !== 0) return;
+    cancelLongPress();
+    longPressStart = { x: e.clientX, y: e.clientY };
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const cx = rect.left;
+    const cy = rect.bottom + 4;
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      suppressClick = true;
+      onPageContextMenu(page, cx, cy);
+    }, LONG_PRESS_MS);
+  }
+
+  function handleTabPointerMove(e: PointerEvent): void {
+    if (longPressTimer === null) return;
+    if (
+      Math.abs(e.clientX - longPressStart.x) > 8 ||
+      Math.abs(e.clientY - longPressStart.y) > 8
+    ) {
+      cancelLongPress();
+    }
+  }
 </script>
 
 <div class={["page-strip", { "is-dots-only": dotsOnly }]}>
   <nav class="page-tabs" aria-label={t("header.pagesAria")}>
-    {#each pageItems as { page, active, isHome } (page.Id)}
+    {#each pageItems as { page, label, active, isHome } (page.Id)}
       <button
         type="button"
         class={["page-tab", { "is-active": active }]}
         aria-pressed={active}
-        aria-label={isHome ? t("header.homeSuffix", { name: page.Name }) : page.Name}
-        title={isHome ? t("header.homeSuffix", { name: page.Name }) : page.Name}
+        aria-label={isHome ? t("header.homeSuffix", { name: label }) : label}
+        title={isHome ? t("header.homeSuffix", { name: label }) : label}
         onclick={() => selectById(page.Id)}
+        oncontextmenu={(e) => handleTabContextMenu(page, e)}
+        onpointerdown={(e) => handleTabPointerDown(page, e)}
+        onpointermove={handleTabPointerMove}
+        onpointerup={cancelLongPress}
+        onpointercancel={cancelLongPress}
       >
         <span class="page-tab__dot" aria-hidden="true"></span>
-        <span class="page-tab__name">{page.Name}</span>
+        <span class="page-tab__name">{label}</span>
       </button>
     {/each}
   </nav>
@@ -69,16 +132,6 @@
       onclick={() => onAddPage?.()}
     >
       <Icon name="plus" size="sm" />
-    </button>
-
-    <button
-      type="button"
-      class="header-icon-btn"
-      title={t("header.pageSettingsOrder")}
-      aria-label={t("header.pageSettingsOrder")}
-      onclick={() => onOpenPageSettings?.()}
-    >
-      <Icon name="settings" size="sm" />
     </button>
   {/if}
 </div>
@@ -174,7 +227,6 @@
     color: var(--text-primary);
   }
 
-  /* Icon-only dots when explicitly requested (flyout) or narrow viewport */
   .page-strip.is-dots-only .page-tab {
     padding: 0 6px;
     min-width: 24px;

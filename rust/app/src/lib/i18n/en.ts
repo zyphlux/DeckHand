@@ -23,6 +23,20 @@ export const en = {
     pinToDeck: "Pin to panel",
     pinNamedToDeck: "Pin {name} to panel",
     deleteNamed: "Delete {name}",
+    confirmDelete: "Confirm delete?",
+    confirmRemove: "Confirm remove?",
+    clear: "Clear",
+  },
+
+  nav: {
+    aria: "Primary navigation",
+    control: "Control",
+    devices: "Devices",
+    automate: "Automate",
+    settings: "Settings",
+    switchToLight: "Light theme",
+    switchToDark: "Dark theme",
+    themeTooltip: "Toggle theme",
   },
 
   header: {
@@ -51,6 +65,37 @@ export const en = {
     openInspector: "Open control properties",
     newPage: "New page",
     pageSettingsOrder: "Page settings & order",
+    discardConfirm: "Discard?",
+    discardHint: "Unsaved changes — press Esc again or click to discard",
+    saveChangesFirst: "Finish or cancel layout editing first",
+  },
+
+  contextMenu: {
+    aria: "Control menu",
+    edit: "Edit…",
+    color: "Colour",
+    changeTarget: "Change target",
+    moveToPage: "Move to page",
+    remove: "Remove",
+    confirmRemove: "Confirm remove?",
+    noTargets: "No available targets",
+    movedToPage: "Moved to \"{page}\"",
+    noSpaceTargetPage: "No free space on \"{page}\"",
+    targetUpdated: "Target updated",
+    colorUpdated: "Colour updated",
+  },
+
+  pageMenu: {
+    aria: "Page menu",
+    rename: "Rename",
+    renamePlaceholder: "Page name",
+    columns: "Columns",
+    moveLeft: "Move left",
+    moveRight: "Move right",
+    setAsHome: "Set as home",
+    useAsFlyout: "Use as tray panel",
+    delete: "Delete page",
+    confirmDelete: "Confirm delete?",
   },
 
   about: {
@@ -116,6 +161,8 @@ export const en = {
     aria: "Control palette",
     tabsAria: "Control categories",
     itemTitle: "Click to add, or drag onto the grid",
+    collapse: "Collapse palette",
+    expand: "Expand palette",
     groups: {
       audio: "Audio",
       display: "Display",
@@ -356,6 +403,67 @@ export const en = {
   flyout: {
     defaultPageName: "Tray",
     customizeHint: "Customize tray panel",
+    openDeckHand: "Open DeckHand",
+  },
+
+  devices: {
+    title: "Devices",
+    sectionsAria: "Device sections",
+    sections: {
+      audio: "Audio",
+      displays: "Displays",
+      bluetooth: "Bluetooth",
+      performance: "Performance",
+    },
+    audio: {
+      appVolumesTitle: "App volumes",
+      appVolumesEmpty: "No active audio sessions right now.",
+      pinMixer: "Pin app mixer",
+      commsLinkDesc: "Keep Windows default communication devices synced whenever the default device changes.",
+      openCommsSettings: "Manage in Settings",
+    },
+    displays: {
+      hdrToggle: "HDR mode",
+      hdrOn: "On",
+      hdrOff: "Off",
+      hdrSwitched: "HDR mode updated",
+      pinHdr: "Pin HDR toggle",
+    },
+  },
+
+  automate: {
+    title: "Automate",
+    searchPlaceholder: "Filter scenes or actions…",
+    searchAria: "Filter scenes or quick actions",
+    noMatches: "No matching scenes or quick actions.",
+    editAction: "Edit quick action",
+    updateAction: "Update action",
+    actionUpdated: "Updated \"{name}\"",
+    editScene: "Edit scene",
+    updateScene: "Update scene",
+    sceneUpdated: "Updated scene \"{name}\"",
+    recaptureCurrent: "Also recapture current audio & brightness",
+    keepExistingSteps: "Keep existing device steps, update name & actions only",
+  },
+
+  settings: {
+    title: "Settings",
+    appearanceTitle: "Language & appearance",
+    languageLabel: "Interface language",
+    languageDesc: "Switch display language live across open windows.",
+    themeLabel: "Theme",
+    themeDesc: "Switch between dark console and light paper themes.",
+    trayTitle: "Tray panel",
+    trayDesc: "Choose which page opens when clicking the system tray icon.",
+    trayPageLabel: "Tray panel page",
+    trayBuiltIn: "Built-in default",
+    trayEditBtn: "Edit tray panel",
+    trayUpdated: "Tray panel page updated",
+    commsTitle: "Communication device sync",
+    aboutTitle: "About DeckHand",
+    version: "Version",
+    systemMemory: "System memory",
+    reconnect: "Reconnect",
   },
 
   controls: {
@@ -615,5 +723,6 @@ export const en = {
     operationFailed: "Operation failed",
     metricsUnavailable: "Metrics unavailable",
     saveUiSettingsFailed: "Failed to save UI settings",
+    appSessionNotFound: "Audio session for this app was not found",
   },
 } as const satisfies Messages;
