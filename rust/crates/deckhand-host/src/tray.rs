@@ -19,6 +19,9 @@ use windows_sys::Win32::{
 const CLICK: u32 = WM_APP + 1;
 const DEVICES_CHANGED: u32 = WM_APP + 2;
 const RECREATE: u32 = WM_APP + 3;
+// Explorer delivers the tray callback as a sent message, which bypasses the
+// queue. The window proc re-posts it here so the loop can act on it.
+const CLICK_QUEUED: u32 = WM_APP + 4;
 
 #[derive(Debug, PartialEq)]
 enum Action {
@@ -97,6 +100,10 @@ fn menu(hwnd: HWND) -> Option<Action> {
 thread_local! {static TASKBAR:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};}
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
+        if msg == CLICK {
+            PostMessageW(hwnd, CLICK_QUEUED, w, l);
+            return 0;
+        }
         // AC/DC transitions need a refresh even when the overlay stays the same.
         if msg == WM_POWERBROADCAST && w == PBT_APMPOWERSTATUSCHANGE as usize {
             PostMessageW(hwnd, DEVICES_CHANGED, 0, 0);
@@ -209,7 +216,7 @@ pub fn run(
                     RECREATE if enabled => {
                         Shell_NotifyIconW(NIM_ADD, &icon);
                     }
-                    CLICK if enabled && msg.hwnd == hwnd => {
+                    CLICK | CLICK_QUEUED if enabled && msg.hwnd == hwnd => {
                         let choice = match msg.lParam as u32 {
                             WM_LBUTTONUP => Some(Action::Open("flyout")),
                             WM_RBUTTONUP if WaitForSingleObject(handle, 0) == WAIT_TIMEOUT => {
