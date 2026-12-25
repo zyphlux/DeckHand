@@ -48,6 +48,7 @@ dependencies = [
  "deckhand-core",
  "serde_json",
  "thiserror",
+ "time",
  "uuid",
  "windows",
  "windows-core",
