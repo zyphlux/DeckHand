@@ -83,6 +83,8 @@ fn run_with_adapter(
     let tray = (!simulate && env::var_os("DECKHAND_TEST_INSTANCE").is_none())
         || env::var_os("DECKHAND_TRAY").is_some_and(|v| v == "1");
     let menu = crate::tray::MenuOwner::default();
+    let audio = std::sync::OnceLock::new();
+    let first_snapshot = std::sync::Once::new();
     std::thread::scope(|scope| {
         if !simulate || tray {
             let events = hub.clone();
@@ -96,8 +98,30 @@ fn run_with_adapter(
             name,
             sid,
             &stop,
-            hub,
-            |c| dispatch(&service, c),
+            hub.clone(),
+            |c| {
+                // Register before reading the initial snapshot so no changes are lost.
+                // Communication sync owns its independent startup watcher.
+                if !simulate && c.version == 1 && c.r#type == "state.subscribe" {
+                    audio.get_or_init(|| {
+                        let events = hub.clone();
+                        deckhand_win::audio::watch_with_volume(move |_| events.changed())
+                            .map_err(|e| {
+                                let _ = log(&dir, &e.to_string());
+                            })
+                            .ok()
+                    });
+                }
+                let result = dispatch(&service, c);
+                if !simulate && result.0.state.is_some() {
+                    // First enumeration faults in COM/WinRT activation and device
+                    // discovery code. Release cold pages once, never on a timer.
+                    first_snapshot.call_once(|| unsafe {
+                        SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+                    });
+                }
+                result
+            },
             || service.observe(),
         );
         unsafe {
@@ -143,12 +167,6 @@ pub fn run(simulate: bool) -> Result<(), Box<dyn std::error::Error>> {
             |_| Ok(()),
         )
     } else {
-        let events = hub.clone();
-        let _audio = deckhand_win::audio::watch_with_volume(move |_| events.changed())
-            .map_err(|e| {
-                let _ = log(&dir, &e.to_string());
-            })
-            .ok();
         let events = hub.clone();
         let sync = if suffix.is_empty() {
             Some(CommunicationSync::with_notifications(&dir, move || {

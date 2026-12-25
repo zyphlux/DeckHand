@@ -40,10 +40,14 @@ fn capacity_disconnect_and_v1() {
     let temp = tempfile::tempdir().unwrap();
     let mut host = start(temp.path());
     let mut clients: Vec<_> = (0..8).map(|_| subscribe(&host)).collect();
+    // Even with every subscription occupied, all eight request slots must
+    // become available before any of those callers sends a frame.
+    let pending: Vec<_> = (0..7).map(|_| host.connect().unwrap()).collect();
     assert_eq!(
         host.call(&Command::new("state.subscribe")).unwrap().code,
         "BUSY"
     );
+    drop(pending);
     let expected = write(&host, 61.);
     for (pipe, id, initial) in &mut clients {
         let r: Reply = frame::read(pipe).unwrap();

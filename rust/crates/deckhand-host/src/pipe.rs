@@ -1,4 +1,4 @@
-//! Eight request workers plus eight subscription slots each own one overlapped pipe. A manual-reset event wakes all
+//! Grow to eight request workers plus eight subscription slots on demand. A manual-reset event wakes all
 //! pending accepts, reads and writes on shutdown. No idle timers or polling.
 use crate::{owned, push::Hub, wide};
 use deckhand_core::model::StateEnvelope;
@@ -10,6 +10,7 @@ use std::{
     io::{self, Read, Write},
     os::windows::io::{AsRawHandle, OwnedHandle},
     ptr::{null, null_mut},
+    sync::atomic::{AtomicU32, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -122,9 +123,18 @@ impl Write for Connection<'_> {
 }
 
 struct Server<D, O> {
+    busy: AtomicU32,
+    accepted: OwnedHandle,
     hub: std::sync::Arc<Hub>,
     dispatch: D,
     observe: O,
+}
+
+struct Busy<'a>(&'a AtomicU32);
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Connection<'_> {
@@ -228,6 +238,9 @@ fn worker(
             }
             return Err(e);
         }
+        server.busy.fetch_add(1, Ordering::SeqCst);
+        let _busy = Busy(&server.busy);
+        unsafe { SetEvent(server.accepted.as_raw_handle()) };
         client.deadline = Some(Instant::now() + TIMEOUT);
         if let Ok(command) = frame::read::<Command>(&mut client) {
             if command.r#type == "state.subscribe" {
@@ -257,13 +270,28 @@ pub(crate) fn serve(
 ) -> io::Result<()> {
     let path = wide(&format!(r"\\.\pipe\{name}"));
     let server = Server {
+        busy: AtomicU32::new(0),
+        accepted: unsafe { owned(CreateEventW(null(), 0, 0, null()))? },
         hub,
         dispatch,
         observe,
     };
     thread::scope(|scope| {
         let mut workers = vec![];
-        for _ in 0..INSTANCES {
+        let signals = [stop.as_raw_handle(), server.accepted.as_raw_handle()];
+        'grow: for count in 0..INSTANCES {
+            // Keep two spare listeners, retaining workers up to peak concurrency.
+            while count >= server.busy.load(Ordering::SeqCst) + 2 {
+                match unsafe { WaitForMultipleObjects(2, signals.as_ptr(), 0, INFINITE) } {
+                    WAIT_OBJECT_0 => break 'grow,
+                    WAIT_FAILED => {
+                        let error = io::Error::last_os_error();
+                        unsafe { SetEvent(stop.as_raw_handle()) };
+                        return Err(error);
+                    }
+                    _ => (),
+                }
+            }
             let task = thread::Builder::new().spawn_scoped(scope, || {
                 let result = worker(&path, sid, stop, &server);
                 unsafe {
