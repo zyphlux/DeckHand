@@ -19,6 +19,7 @@ import type {
   SceneStep,
 } from "$lib/api/types";
 import { t, type MessageKey } from "$lib/i18n/index.svelte";
+import { systemTargetInfo } from "$lib/launcher/system-targets";
 import { isSystemWidgetTitle, SYSTEM_PAGE_KEYS } from "$lib/i18n/system-names";
 
 export const MIN_COLUMNS = 2;
@@ -588,6 +589,8 @@ export function launchTargetShortName(target: string | null | undefined): string
   if (!target) return t("controls.launch.default");
   const trimmed = target.trim();
   if (!trimmed) return t("controls.launch.default");
+  const known = systemTargetInfo(trimmed);
+  if (known) return known.name;
   if (/^ms-settings:/i.test(trimmed)) {
     const seg = trimmed.slice("ms-settings:".length).split(/[/?#]/)[0];
     return seg

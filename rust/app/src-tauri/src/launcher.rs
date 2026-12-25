@@ -3,7 +3,7 @@
 //! All of this is read-only discovery inside the UI process. Starting a target still goes
 //! through the host's `launch.run`, which re-validates it.
 use base64::{Engine, engine::general_purpose::STANDARD};
-use deckhand_win::apps::{self, InstalledApp, Pick};
+use deckhand_win::apps::{self, InstalledApp, Pick, SystemTool};
 use std::{
     collections::HashMap,
     sync::{Mutex, OnceLock},
@@ -35,6 +35,11 @@ pub async fn apps_list(refresh: bool) -> Result<Vec<InstalledApp>, String> {
         Ok(apps)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn system_tools() -> Result<Vec<SystemTool>, String> {
+    blocking(|| Ok(apps::system_tools())).await
 }
 
 /// A PNG data URL of the target's shell icon, or None when it has no usable icon.

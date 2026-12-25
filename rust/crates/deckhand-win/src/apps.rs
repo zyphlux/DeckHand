@@ -264,6 +264,65 @@ pub fn pick(kind: Pick, owner: Option<isize>, title: &str) -> Result<Option<Stri
     }
 }
 
+/// A classic Windows tool, resolved against this machine's Windows directory.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SystemTool {
+    /// Stable key the UI uses to look up a localized name and glyph.
+    pub key: &'static str,
+    pub target: String,
+}
+
+/// Tools relative to the Windows directory. Control Panel applets (.cpl) and snap-ins
+/// (.msc) open with their shell default verb, so no arguments are needed.
+const SYSTEM_TOOLS: &[(&str, &str)] = &[
+    ("control", r"System32\control.exe"),
+    ("taskmgr", r"System32\Taskmgr.exe"),
+    ("explorer", r"explorer.exe"),
+    ("devmgmt", r"System32\devmgmt.msc"),
+    ("diskmgmt", r"System32\diskmgmt.msc"),
+    ("compmgmt", r"System32\compmgmt.msc"),
+    ("services", r"System32\services.msc"),
+    ("eventvwr", r"System32\eventvwr.msc"),
+    ("taskschd", r"System32\taskschd.msc"),
+    ("mmsys", r"System32\mmsys.cpl"),
+    ("ncpa", r"System32\ncpa.cpl"),
+    ("powercfg", r"System32\powercfg.cpl"),
+    ("appwiz", r"System32\appwiz.cpl"),
+    ("sysdm", r"System32\sysdm.cpl"),
+    ("resmon", r"System32\resmon.exe"),
+    ("msinfo32", r"System32\msinfo32.exe"),
+    ("msconfig", r"System32\msconfig.exe"),
+    ("cleanmgr", r"System32\cleanmgr.exe"),
+    ("regedit", r"regedit.exe"),
+    ("cmd", r"System32\cmd.exe"),
+    ("powershell", r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+];
+
+fn windows_dir() -> std::path::PathBuf {
+    use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
+    let mut buf = [0u16; 260];
+    let len = unsafe { GetWindowsDirectoryW(Some(&mut buf)) } as usize;
+    if (1..buf.len()).contains(&len) {
+        String::from_utf16_lossy(&buf[..len]).into()
+    } else {
+        r"C:\Windows".into()
+    }
+}
+
+/// Classic tools that exist on this machine, in catalog order. Read-only.
+pub fn system_tools() -> Vec<SystemTool> {
+    let root = windows_dir();
+    SYSTEM_TOOLS
+        .iter()
+        .filter_map(|&(key, rel)| {
+            let path = root.join(rel);
+            let target = path.to_str()?.to_owned();
+            (path.is_file() && launch_target(&target)).then_some(SystemTool { key, target })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,6 +342,16 @@ mod tests {
         assert!(is_noise("Uninstall Foo", "x"));
         assert!(is_noise("Foo 帮助", r"C:\foo\help.chm"));
         assert!(!is_noise("Visual Studio Code", "Microsoft.VisualStudioCode"));
+    }
+
+    /// Read-only: core tools resolve to existing files under the Windows directory.
+    #[test]
+    fn resolves_system_tools() {
+        let tools = system_tools();
+        for key in ["control", "taskmgr", "devmgmt", "cmd"] {
+            assert!(tools.iter().any(|t| t.key == key), "missing {key}");
+        }
+        assert!(tools.iter().all(|t| launch_target(&t.target)));
     }
 
     /// Read-only probe of this machine's All apps list and one icon.

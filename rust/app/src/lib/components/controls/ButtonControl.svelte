@@ -13,6 +13,7 @@
   import Icon from "$lib/icons/Icon.svelte";
   import ControlFrame from "./ControlFrame.svelte";
   import AppIcon from "$lib/components/launcher/AppIcon.svelte";
+  import { systemTargetInfo } from "$lib/launcher/system-targets";
 
   interface Props {
     widget: DeckWidget;
@@ -137,7 +138,7 @@
       const label = resolveWidgetTitle(widget, autoName);
       return {
         label,
-        icon: widget.Icon || "launch",
+        icon: widget.Icon || systemTargetInfo(target)?.icon || "launch",
         disabled: !valid,
         tooltip: target || t("controls.button.launchNotSet"),
         run: async () => {

@@ -20,6 +20,32 @@ const MOCK_APPS: InstalledApp[] = [
   { Name: "微信", Target: "shell:AppsFolder\\{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Tencent\\Weixin\\Weixin.exe" },
 ];
 
+/** Tabs of the launch picker. */
+export type PickerTab = "apps" | "settings" | "tools";
+
+export interface SystemTool {
+  /** Key into TOOL_META in lib/launcher/system-targets. */
+  Key: string;
+  Target: string;
+}
+
+const MOCK_TOOLS: SystemTool[] = ["control", "taskmgr", "devmgmt", "services", "ncpa", "cmd"].map(
+  (Key) => ({ Key, Target: ["C:", "Windows", "System32", `${Key}.exe`].join("\\") })
+);
+
+let toolsPromise: Promise<SystemTool[]> | null = null;
+
+/** Classic Windows tools that exist on this machine. */
+export function listSystemTools(): Promise<SystemTool[]> {
+  toolsPromise ??= (
+    shouldUseMock() ? Promise.resolve(MOCK_TOOLS) : invoke<SystemTool[]>("system_tools")
+  ).catch((err: unknown) => {
+    toolsPromise = null;
+    throw err instanceof Error ? err : new Error(String(err));
+  });
+  return toolsPromise;
+}
+
 let appsPromise: Promise<InstalledApp[]> | null = null;
 const iconCache = new Map<string, Promise<string | null>>();
 

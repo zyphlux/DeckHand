@@ -181,6 +181,7 @@ pub fn run() {
             open_window,
             launcher::apps_list,
             launcher::app_icon,
+            launcher::system_tools,
             launcher::pick_launch_target
         ])
         .run(context)

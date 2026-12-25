@@ -21,9 +21,10 @@
   import { createInlineConfirm } from "$lib/ui/confirm.svelte";
   import { ICON_PICKER_OPTIONS } from "$lib/icons/catalog";
   import Icon from "$lib/icons/Icon.svelte";
-  import { pickLaunchTarget, type InstalledApp } from "$lib/api/launcher";
+  import { pickLaunchTarget, type InstalledApp, type PickerTab } from "$lib/api/launcher";
+  import { systemTargetInfo } from "$lib/launcher/system-targets";
   import AppIcon from "$lib/components/launcher/AppIcon.svelte";
-  import AppPicker from "$lib/components/launcher/AppPicker.svelte";
+  import LaunchPicker from "$lib/components/launcher/LaunchPicker.svelte";
 
   interface Props {
     widget: DeckWidget | null;
@@ -63,6 +64,7 @@
   let formError = $state("");
   let iconPickerOpen = $state(false);
   let appPickerOpen = $state(false);
+  let pickerTab = $state<PickerTab | null>(null);
   let manualLaunchOpen = $state(false);
   let pickingPath = $state(false);
 
@@ -316,10 +318,18 @@
     commitPatch({ Target: trimmed || null });
   }
 
+  function openPicker(tab: PickerTab): void {
+    // Reopen on the tab matching the current target unless a specific one was asked for.
+    const info = systemTargetInfo(target);
+    pickerTab = tab === "settings" && info ? null : tab;
+    appPickerOpen = true;
+  }
+
   function handleAppPick(app: InstalledApp): void {
     appPickerOpen = false;
     target = app.Target;
-    title = app.Name.slice(0, 60);
+    // Settings pages and tools get a localized automatic name; apps keep their own.
+    title = systemTargetInfo(app.Target) ? "" : app.Name.slice(0, 60);
     commitPatch({ Target: app.Target, Title: title });
   }
 
@@ -564,7 +574,11 @@
           <span class="field__label">{t("inspector.launchTarget")}</span>
           <div class={["launch-card", { "is-empty": !target }]}>
             <span class="launch-card__icon">
-              <AppIcon {target} size={32} fallback={target ? "launch" : "plus"} />
+              {#if /^ms-settings:/i.test(target)}
+                <Icon name={systemTargetInfo(target)?.icon ?? "settings"} size="md" />
+              {:else}
+                <AppIcon {target} size={32} fallback={target ? "launch" : "plus"} />
+              {/if}
             </span>
             <span class="launch-card__text">
               <span class="launch-card__name">
@@ -579,10 +593,18 @@
             <button
               type="button"
               class="btn btn--primary launch-actions__main"
-              onclick={() => (appPickerOpen = true)}
+              onclick={() => openPicker("apps")}
             >
               <Icon name="gamepad" size="sm" />
               <span>{t("launcher.chooseApp")}</span>
+            </button>
+            <button
+              type="button"
+              class="btn launch-actions__main"
+              onclick={() => openPicker("settings")}
+            >
+              <Icon name="settings" size="sm" />
+              <span>{t("launcher.chooseSystem")}</span>
             </button>
             <button
               type="button"
@@ -949,7 +971,12 @@
 {/if}
 
 {#if appPickerOpen && kind === "launch"}
-  <AppPicker current={target} onPick={handleAppPick} onClose={() => (appPickerOpen = false)} />
+  <LaunchPicker
+    current={target}
+    initialTab={pickerTab}
+    onPick={handleAppPick}
+    onClose={() => (appPickerOpen = false)}
+  />
 {/if}
 
 <style>
