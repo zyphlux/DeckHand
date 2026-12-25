@@ -1,0 +1,27 @@
+!define DECKHAND_RUN "Software\Microsoft\Windows\CurrentVersion\Run"
+
+!macro NSIS_HOOK_PREINSTALL
+  ; An in-place upgrade must also be able to replace the tray executable.
+  ${If} ${FileExists} "$INSTDIR\deckhand-host.exe"
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\deckhand-host.exe" "DeckHand"
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  WriteRegStr HKCU "${DECKHAND_RUN}" "DeckHand" '"$INSTDIR\deckhand-host.exe" --host'
+  Exec '"$INSTDIR\deckhand-host.exe" --host'
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  Push $0
+  Push $1
+  ; NameSamCompatible gives taskkill the domain-qualified account of this token.
+  System::Call 'secur32::GetUserNameExW(i 2, w .r0, *i ${NSIS_MAX_STRLEN}) i.r1'
+  ${If} $1 != 0
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /FI "USERNAME eq $0" /IM deckhand-app.exe /IM deckhand-host.exe'
+    Pop $1
+  ${EndIf}
+  Pop $1
+  Pop $0
+  DeleteRegValue HKCU "${DECKHAND_RUN}" "DeckHand"
+!macroend
