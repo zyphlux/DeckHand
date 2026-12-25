@@ -34,7 +34,7 @@ public static class HostRuntime
         try { acquired = mutex.WaitOne(0); } catch (AbandonedMutexException) { acquired = true; }
         if (!acquired) return;
         // Keep OS mutex ownership on this initiating thread until process termination.
-        using var adapter = new WorkflowAdapter(new WindowsAdapter(new DisplayWorker()),DataDirectory,Shortcuts.Execute);
+        using var adapter = new WorkflowAdapter(new WindowsAdapter(new DisplayWorker(),CreateCommsSync()),DataDirectory,Shortcuts.Execute);
         var service = new CommandService(adapter,Log);
         using var stop = new CancellationTokenSource();
         await PipeProtocol.Serve(PipeName,async command =>
@@ -45,6 +45,8 @@ public static class HostRuntime
             return await service.Handle(command);
         },stop.Token);
     }
+    // Test instances share the real data folder and devices, so they never run the background sync.
+    static CommunicationSync? CreateCommsSync() => Environment.GetEnvironmentVariable("DECKHAND_TEST_INSTANCE") is { Length: > 0 } ? null : new CommunicationSync(DataDirectory,Log);
     static readonly object LogGate = new();
     public static void Log(string value)
     {

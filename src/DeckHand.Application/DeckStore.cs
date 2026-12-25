@@ -3,7 +3,7 @@ namespace DeckHand;
 
 public sealed class DeckStore(string directory)
 {
-    public static readonly string[] Kinds=["output-volume","input-volume","audio-device","display-brightness","display-sdr","action","scene","bluetooth","clock","performance","note"];
+    public static readonly string[] Kinds=["output-volume","input-volume","audio-device","audio-cycle","display-brightness","display-sdr","action","scene","bluetooth","clock","performance","note"];
     public string? LoadError {get;private set;}
     public bool HasSavedFile {get;private set;}
     public static int ColumnsOf(DeckProfile profile,DeckPage page)=>page.Columns is int c && c is >=2 and <=6?c:profile.Columns;

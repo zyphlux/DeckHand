@@ -16,7 +16,8 @@ public sealed class CommandService(IDeviceAdapter adapter, Action<string>? log =
             if(c.Value is not (0 or 1))return new(c.Id,false,"INVALID_ARGUMENT","静音值必须为 0 或 1");
         if (c.Type is "audio.output.set" or "audio.input.set" or "display.brightness.set" or "display.sdrWhiteLevel.set" or "bluetooth.connect" or "action.run" or "action.delete" or "scene.run" or "scene.delete")
             if (string.IsNullOrWhiteSpace(c.ResourceId) || c.ResourceId.Length > 2048) return new(c.Id,false,"INVALID_ARGUMENT","设备标识无效");
-        if (c.Type is not ("state.get" or "metrics.get" or "audio.volume.set" or "audio.output.set" or "audio.input.set" or "audio.input.volume.set" or "audio.mute.set" or "audio.input.mute.set" or "display.brightness.set" or "display.sdrWhiteLevel.set" or "bluetooth.connect" or "bluetooth.disconnect" or "action.save" or "action.run" or "action.delete" or "scene.save" or "scene.run" or "scene.delete")) return new(c.Id,false,"NOT_SUPPORTED","不支持的动作");
+        if (c.Type == "audio.commsync.set" && (c.ResourceId is not ("output" or "input") || c.Value is not (0 or 1))) return new(c.Id,false,"INVALID_ARGUMENT","同步方向必须为 output/input，值为 0 或 1");
+        if (c.Type is not ("state.get" or "audio.commsync.set" or "metrics.get" or "audio.volume.set" or "audio.output.set" or "audio.input.set" or "audio.input.volume.set" or "audio.mute.set" or "audio.input.mute.set" or "display.brightness.set" or "display.sdrWhiteLevel.set" or "bluetooth.connect" or "bluetooth.disconnect" or "action.save" or "action.run" or "action.delete" or "scene.save" or "scene.run" or "scene.delete")) return new(c.Id,false,"NOT_SUPPORTED","不支持的动作");
         if (!await gate.WaitAsync(TimeSpan.FromSeconds(2))) return new(c.Id,false,"BUSY","主机忙，请稍后重试");
         try
         {

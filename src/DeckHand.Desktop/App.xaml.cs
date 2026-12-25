@@ -42,10 +42,11 @@ public partial class App : Application
             await first.InitializePreview(); await second.InitializePreview();
             await shared.Set("display.brightness.set", "demo-display", 73);
             await Task.Delay(900);
-            bool synced = Ui.Labels(first).Any(t => t.Text == "73 / 100") && Ui.Labels(second).Any(t => t.Text == "73 / 100");
+            static bool Shows(Window window, int value) => Ui.LogicalTree(window).OfType<BrightnessControl>().Any(c => c.Readout == value.ToString() && Math.Abs(c.Value - value) < 0.01);
+            bool synced = Shows(first, 73) && Shows(second, 73);
             first.Close();
             await shared.Set("display.brightness.set", "demo-display", 64); await Task.Delay(900);
-            bool survivor = Ui.Labels(second).Any(t => t.Text == "64 / 100"); second.Close();
+            bool survivor = Shows(second, 64); second.Close();
             File.WriteAllText(e.Args[1], JsonSerializer.Serialize(new { synced, survivor, writes = simulated.Writes }));
             Shutdown(synced && survivor && simulated.Writes == 2 ? 0 : 1); return;
         }
@@ -90,6 +91,9 @@ public partial class App : Application
                 RenderWindow(studio, size, Path.Combine(e.Args[1], $"studio-{section}-{size.Width}x{size.Height}.png"));
                 studio.Close();
             }
+            var flyout = new FlyoutWindow(client); await flyout.RenderPreview();
+            RenderWindow(flyout, new Size(356, 460), Path.Combine(e.Args[1], "flyout-356x460.png"));
+            flyout.ForceClose();
             Shutdown(); return;
         }
         if (e.Args.Length == 2 && e.Args[0] == "--diagnose")

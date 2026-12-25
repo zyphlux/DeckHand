@@ -15,6 +15,11 @@ Check((await service.Handle(command with { Value=20 })).Code=="ID_CONFLICT","Reu
 Check((await service.Handle(new(Id(),"audio.volume.set",Value:101))).Code=="INVALID_ARGUMENT","Out of range accepted");
 Check((await service.Handle(new(Id(),"display.brightness.set",Value:30))).Code=="INVALID_ARGUMENT","Missing resource accepted");
 Check((await service.Handle(new(Id(),"shell.exec"))).Code=="NOT_SUPPORTED","Unknown command accepted");
+var writesBeforeSync=adapter.Writes;
+Check((await service.Handle(new(Id(),"audio.commsync.set","speakers",1))).Code=="INVALID_ARGUMENT","Unknown sync direction accepted");
+Check((await service.Handle(new(Id(),"audio.commsync.set","output",2))).Code=="INVALID_ARGUMENT","Sync value other than 0/1 accepted");
+Check((await service.Handle(new(Id(),"audio.commsync.set","input"))).Code=="INVALID_ARGUMENT","Sync without value accepted");
+Check(adapter.Writes==writesBeforeSync,"Rejected sync command reached the adapter");
 Check((await service.Handle(new(Id(),"state.get",Version:2))).Code=="VERSION_MISMATCH","Version accepted");
 var before=adapter.Writes;
 var snapshot=await service.Handle(new(Id(),"state.get"));

@@ -19,7 +19,10 @@ public record DeviceState(AudioSnapshot Audio, List<DisplayItem> Displays, List<
     public List<SavedAction> Actions { get; init; } = [];
     public List<SavedScene> Scenes { get; init; } = [];
     public string? WorkflowError { get; init; }
+    public CommsSyncState? CommsSync { get; init; }
 }
+/// <summary>Keeps the default communications device equal to the default device (what Discord and other voice apps use when set to "Default").</summary>
+public record CommsSyncState(bool Output, bool Input, string? OutputDevice, string? InputDevice, bool ExternalService, string? Error);
 public record StateEnvelope(string Epoch, long Sequence, DateTimeOffset ObservedAt, DeviceState Devices);
 public record Command(string Id, string Type, string? ResourceId = null, double? Value = null, int Version = 1, SavedAction? Action = null, SavedScene? Scene = null);
 public record Reply(string Id, bool Success, string Code, string Message, StateEnvelope? State = null, double? Value = null, MetricsSnapshot? Metrics = null);

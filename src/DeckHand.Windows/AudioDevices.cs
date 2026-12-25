@@ -79,14 +79,53 @@ public static class AudioDevices
         }
         finally { Release(policy); }
     }
+    /// <summary>Endpoint id of the default device for a role (0 console, 1 multimedia, 2 communications), or null.</summary>
+    public static string? DefaultId(int flow, int role)
+    {
+        IDevices? en = null; IDevice? device = null;
+        try { en = Enumerator(); if (en.GetDefaultAudioEndpoint(flow, role, out device) != 0) return null; device.GetId(out var id); return id; }
+        catch (COMException) { return null; }
+        finally { Release(device); Release(en); }
+    }
+    /// <summary>Makes <paramref name="id"/> the default communications device only; console and multimedia roles are untouched.</summary>
+    public static void SetCommunications(string id)
+    {
+        object policy = new PolicyConfig();
+        try { Marshal.ThrowExceptionForHR(((IPolicy)policy).SetDefaultEndpoint(id, 2)); }
+        finally { Release(policy); }
+    }
+    /// <summary>Subscribes to endpoint notifications; dispose to unsubscribe.</summary>
+    internal static IDisposable Watch(INotificationClient client)
+    {
+        var en = Enumerator();
+        Marshal.ThrowExceptionForHR(en.RegisterEndpointNotificationCallback(client));
+        return new Subscription(en, client);
+    }
+    sealed class Subscription(IDevices en, INotificationClient client) : IDisposable
+    {
+        bool done;
+        public void Dispose() { if (done) return; done = true; try { en.UnregisterEndpointNotificationCallback(client); } catch (COMException) { } Release(en); }
+    }
     [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant value);
-    [StructLayout(LayoutKind.Sequential)] struct PropertyKey { public Guid Format; public uint Id; }
+    [StructLayout(LayoutKind.Sequential)] internal struct PropertyKey { public Guid Format; public uint Id; }
     [StructLayout(LayoutKind.Explicit, Size = 24)] struct PropVariant { [FieldOffset(0)] public ushort Type; [FieldOffset(8)] public IntPtr Pointer; }
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class DeviceEnumerator { }
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevices
     {
         [PreserveSig] int EnumAudioEndpoints(int flow, uint mask, out ICollection devices);
         [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IDevice device);
+        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IDevice device);
+        [PreserveSig] int RegisterEndpointNotificationCallback(INotificationClient client);
+        [PreserveSig] int UnregisterEndpointNotificationCallback(INotificationClient client);
+    }
+    /// <summary>IMMNotificationClient. Callbacks arrive on an audio-service thread and must return quickly.</summary>
+    [ComImport, Guid("7991EEC9-7E89-4D85-8390-6C703CEC60C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] internal interface INotificationClient
+    {
+        [PreserveSig] int OnDeviceStateChanged([MarshalAs(UnmanagedType.LPWStr)] string id, uint state);
+        [PreserveSig] int OnDeviceAdded([MarshalAs(UnmanagedType.LPWStr)] string id);
+        [PreserveSig] int OnDeviceRemoved([MarshalAs(UnmanagedType.LPWStr)] string id);
+        [PreserveSig] int OnDefaultDeviceChanged(int flow, int role, [MarshalAs(UnmanagedType.LPWStr)] string? id);
+        [PreserveSig] int OnPropertyValueChanged([MarshalAs(UnmanagedType.LPWStr)] string id, PropertyKey key);
     }
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ICollection
     { [PreserveSig] int GetCount(out uint count); [PreserveSig] int Item(uint index, out IDevice device); }

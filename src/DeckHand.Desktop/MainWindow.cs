@@ -7,8 +7,9 @@ namespace DeckHand;
 public partial class MainWindow : Window
 {
     readonly StackPanel content = new();
-    readonly TextBlock status = new() { FontSize = 11, Foreground = Ui.Brush("#A5B5C8"), Text = "正在连接后台主机", Visibility = Visibility.Collapsed };
-    readonly TextBlock statusDot = new() { Text = "\uECCA", FontFamily = Ui.IconFont, FontSize = 12, Foreground = Ui.Brush("#F2CA80"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), ToolTip = "正在连接" };
+    readonly TextBlock status = new() { FontSize = 11, Foreground = Ui.Brush(Theme.Muted), Text = "正在连接后台主机", Visibility = Visibility.Collapsed, Margin = new Thickness(16, 0, 16, 8) };
+    readonly Grid statusDot = Theme.Dot(Theme.Warn, 7);
+    readonly TextBlock statusLabel = new() { Text = "连接中", FontFamily = Theme.Mono, FontSize = 11, Foreground = Ui.Brush(Theme.Muted), Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly HostClient client;
     readonly ConfigurationStore configuration;
     readonly string windowKey;
@@ -34,6 +35,7 @@ public partial class MainWindow : Window
         InitializeDeck();
         Title = "DeckHand"; Width = 720; Height = 650; MinWidth = 380; MinHeight = 360;
         Content = BuildShell();
+        Theme.ApplyChrome(this);
         saveTimer.Tick += (_, _) => { saveTimer.Stop(); Save(); };
         syncTimer.Tick += async (_, _) =>
         {
@@ -157,21 +159,23 @@ public partial class MainWindow : Window
     {
         WindowStyle = kiosk ? WindowStyle.None : WindowStyle.SingleBorderWindow;
         ResizeMode = kiosk ? ResizeMode.NoResize : ResizeMode.CanResize;
-        if (chrome != null) chrome.Padding = new Thickness(12, kiosk ? 4 : 10, 12, 8);
+        if (chrome != null) chrome.Padding = new Thickness(16, kiosk ? 6 : 12, 16, 10);
     }
     void ShowStatus(string text, bool error = false)
     {
         status.Text = text;
-        status.Foreground = Ui.Brush(error ? "#FFACAC" : "#A5B5C8");
+        status.Foreground = Ui.Brush(error ? Theme.Danger : Theme.Muted);
         status.Visibility = error || deckEditing ? Visibility.Visible : Visibility.Collapsed;
-        statusDot.Foreground = Ui.Brush(error ? "#FFACAC" : "#79E2C5");
-        statusDot.ToolTip = text;
+        Theme.SetDot(statusDot, error ? Theme.Danger : Theme.Accent);
+        statusLabel.Text = error ? "异常" : text;
+        statusLabel.Foreground = Ui.Brush(error ? Theme.Danger : Theme.Muted);
+        if (statusPill != null) statusPill.ToolTip = text;
     }
     async Task RunWidget(string id, Func<Task> action)
     {
         if (!busyWidgets.Add(id)) return;
         ShowStatus("正在应用…");
-        try { await action(); if (deckState != null) ShowDeck(client.State?.Devices ?? deckState); ShowStatus("● 已连接  ·  更新于 " + (client.State?.ObservedAt.ToLocalTime().ToString("HH:mm:ss") ?? "")); }
+        try { await action(); if (deckState != null) ShowDeck(client.State?.Devices ?? deckState); ShowStatus("在线 · " + (client.State?.ObservedAt.ToLocalTime().ToString("HH:mm:ss") ?? "")); }
         catch (Exception ex) { ShowStatus(ex.Message, true); }
         finally { busyWidgets.Remove(id); }
     }
@@ -185,7 +189,7 @@ public partial class MainWindow : Window
             if (supplied != null) state = supplied.Devices;
             else { reading = true; try { state = await client.Refresh(); } finally { reading = false; } }
             if (version != renderVersion || closed) return;
-            ShowStatus($"● 已连接  ·  更新于 {client.State?.ObservedAt.ToLocalTime():HH:mm:ss}");
+            ShowStatus($"在线 · {client.State?.ObservedAt.ToLocalTime():HH:mm:ss}");
             ShowDeck(state);
         }
         catch (Exception ex)
