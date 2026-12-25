@@ -280,7 +280,9 @@
   function renderTileContent(w) {
     const isEdit = state.view === "edit";
     const meta = KIND_META[w.kind] || KIND_META.note;
-    let lit = false;
+    const isFaderTile = ["output-volume", "input-volume", "display-brightness", "display-sdr"].includes(w.kind);
+    const isButtonTile = ["audio-device", "audio-cycle", "action", "scene", "bluetooth"].includes(w.kind);
+    let activeState = false;
     let mutedTile = false;
     let interactive = false;
     let rightHead = "";
@@ -290,7 +292,6 @@
       case "output-volume": {
         const out = defaultOutput();
         mutedTile = state.audio.muted;
-        lit = !mutedTile;
         rightHead = `<span class="tile__meta">${escapeHtml(out.name)}</span>`;
         body = `
           <div class="tile__fader-row">
@@ -304,7 +305,8 @@
             })}
             <button class="btn btn--icon ${state.audio.muted ? "btn--muted-active" : ""}" type="button"
                     data-action="toggle-output-mute" title="${state.audio.muted ? "取消静音" : "静音"}"
-                    aria-label="${state.audio.muted ? "取消静音" : "静音"}" aria-pressed="${state.audio.muted}">
+                    aria-label="${state.audio.muted ? "取消静音" : "静音"}" aria-pressed="${state.audio.muted}"
+                    ${isEdit ? 'tabindex="-1"' : ""}>
               ${svgIcon(state.audio.muted ? "mute" : "output-volume")}
             </button>
           </div>
@@ -315,7 +317,6 @@
       case "input-volume": {
         const mic = defaultInput();
         mutedTile = state.input.muted;
-        lit = !mutedTile;
         rightHead = w.w >= 2 ? `<span class="tile__meta">${escapeHtml(mic.name)}</span>` : "";
         body = `
           <div class="tile__fader-row">
@@ -329,7 +330,8 @@
             })}
             <button class="btn btn--icon ${state.input.muted ? "btn--muted-active" : ""}" type="button"
                     data-action="toggle-input-mute" title="${state.input.muted ? "取消麦克风静音" : "麦克风静音"}"
-                    aria-label="${state.input.muted ? "取消麦克风静音" : "麦克风静音"}" aria-pressed="${state.input.muted}">
+                    aria-label="${state.input.muted ? "取消麦克风静音" : "麦克风静音"}" aria-pressed="${state.input.muted}"
+                    ${isEdit ? 'tabindex="-1"' : ""}>
               ${svgIcon(state.input.muted ? "mic-off" : "input-volume")}
             </button>
           </div>
@@ -340,7 +342,7 @@
       case "audio-device": {
         const dev = state.audio.devices.find((d) => d.id === w.target);
         interactive = !isEdit && Boolean(dev && !dev.isDefault);
-        lit = Boolean(dev?.isDefault);
+        activeState = Boolean(dev?.isDefault);
         rightHead = dev?.isDefault ? `<span class="tag tag--accent">当前</span>` : "";
         body = dev
           ? `<div class="tile__primary-text">${escapeHtml(dev.name)}</div>
@@ -354,7 +356,6 @@
         const cur = ring.find((d) => d.isDefault) || ring[0];
         const next = ring.length >= 2 ? nextInCycle(ring) : null;
         interactive = !isEdit && ring.length >= 2;
-        lit = true;
         body = ring.length >= 2
           ? `<div class="tile__primary-text">${escapeHtml(cur.name)}</div>
              <div class="tile__sub-text">下一切换：${escapeHtml(next.name)}</div>
@@ -369,7 +370,6 @@
       case "display-sdr": {
         const disp = state.displays.find((d) => d.id === w.target) || state.displays[0];
         const isSdr = w.kind === "display-sdr";
-        lit = true;
         rightHead = disp
           ? `<span class="tile__meta">${escapeHtml(disp.name)}</span>
              <span class="tag ${disp.mode === "HDR" ? "tag--ochre" : ""}">${disp.mode}</span>`
@@ -394,7 +394,6 @@
       case "action": {
         const act = state.actions.find((a) => a.id === w.target) || state.actions[0];
         interactive = !isEdit && Boolean(act);
-        lit = true;
         const keys = act?.shortcut ? act.shortcut.split("+").map((k) => `<span class="keycap">${escapeHtml(k)}</span>`).join("") : "";
         body = act
           ? `<div class="tile__primary-text">${escapeHtml(act.name)}</div>
@@ -406,7 +405,6 @@
       case "scene": {
         const sc = state.scenes.find((s) => s.id === w.target) || state.scenes[0];
         interactive = !isEdit && Boolean(sc);
-        lit = true;
         rightHead = sc ? `<span class="tag tag--violet">${sc.steps} 步</span>` : "";
         body = sc
           ? `<div class="tile__primary-text">${escapeHtml(sc.name)}</div>
@@ -419,7 +417,7 @@
         const phone = state.bluetooth.find((p) => p.id === w.target) || state.bluetooth[0];
         const connected = phone && state.connectedBluetoothId === phone.id;
         interactive = !isEdit && Boolean(phone);
-        lit = Boolean(connected);
+        activeState = Boolean(connected);
         rightHead = `<span class="tag ${connected ? "tag--sage" : ""}">${connected ? "已连接" : "未连接"}</span>`;
         body = phone
           ? `<div class="tile__primary-text">${escapeHtml(phone.name)}</div>
@@ -463,12 +461,13 @@
       }
     }
 
-    const isFaderTile = ["output-volume", "input-volume", "display-brightness", "display-sdr"].includes(w.kind);
-    const smSpan = isFaderTile ? 2 : Math.min(2, w.w);
+    const kindClass = isFaderTile ? "tile--fader" : isButtonTile ? "tile--button" : "tile--readout";
+    const smSpan = isFaderTile || w.kind === "note" ? 2 : Math.min(2, w.w);
     const selected = isEdit && w.id === state.selectedWidgetId;
     const classes = [
       "tile",
-      lit ? "is-lit" : "",
+      kindClass,
+      activeState ? "is-active-state" : "",
       mutedTile ? "is-muted-tile" : "",
       interactive ? "tile--interactive" : "",
       selected ? "is-selected" : ""
@@ -476,7 +475,11 @@
 
     const style = `grid-column: ${w.x + 1} / span ${w.w}; grid-row: ${w.y + 1} / span ${w.h}; --sm-span: ${smSpan};`;
     const tag = interactive ? "button" : "article";
-    const extraAttr = interactive ? `type="button" data-tile-click="${w.id}"` : "";
+    const extraAttr = interactive
+      ? `type="button" data-tile-click="${w.id}"`
+      : isEdit
+        ? `tabindex="0" role="button" aria-pressed="${selected}" aria-label="选择模块：${escapeHtml(w.title)}"`
+        : "";
 
     return `
       <${tag} class="${classes}" style="${style}" data-widget-id="${w.id}" data-accent="${w.accent || meta.accent}" ${extraAttr}>
@@ -485,9 +488,7 @@
             ${svgIcon(w.kind, "icon icon--sm tile__icon")}
             <span class="tile__title">${escapeHtml(w.title)}</span>
           </div>
-          <div class="tile__title-group">
-            ${!isEdit ? rightHead : `<button class="tile__edit-btn" type="button" data-edit-widget="${w.id}">属性</button>`}
-          </div>
+          ${rightHead ? `<div class="tile__title-group">${rightHead}</div>` : ""}
         </div>
         <div class="tile__body">${body}</div>
         ${isEdit ? `<span class="tile__resize-handle" aria-hidden="true"></span>` : ""}
@@ -609,23 +610,36 @@
       });
     });
 
-    // Bind tile selection in edit mode
+    // Bind tile selection in edit mode (click or Enter/Space, no per-tile buttons)
     if (isEdit) {
-      grid.querySelectorAll("[data-widget-id]").forEach((el) => {
-        el.addEventListener("click", () => {
-          state.selectedWidgetId = el.dataset.widgetId;
-          renderDeckGrid();
-          renderInspector();
-        });
+      // Keep keyboard Tab navigation clean tile-to-tile by disabling inner range inputs during edit
+      grid.querySelectorAll(".fader__input").forEach((inp) => {
+        inp.setAttribute("tabindex", "-1");
       });
-      grid.querySelectorAll("[data-edit-widget]").forEach((btn) => {
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          state.selectedWidgetId = btn.dataset.editWidget;
+
+      const selectTile = (id, openSheetIfNarrow = false, restoreFocus = false) => {
+        state.selectedWidgetId = id;
+        if (openSheetIfNarrow && window.innerWidth <= 859) {
           state.sheetOpen = true;
           $("#view-deck").classList.add("is-sheet-open");
-          renderDeckGrid();
-          renderInspector();
+        }
+        renderDeckGrid();
+        renderInspector();
+        if (restoreFocus) {
+          const nextEl = grid.querySelector(`[data-widget-id="${id}"]`);
+          if (nextEl) nextEl.focus();
+        }
+      };
+
+      grid.querySelectorAll("[data-widget-id]").forEach((el) => {
+        el.addEventListener("click", () => {
+          selectTile(el.dataset.widgetId, true, false);
+        });
+        el.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            selectTile(el.dataset.widgetId, true, true);
+          }
         });
       });
     }
@@ -1208,6 +1222,12 @@
     state.selectedWidgetId = null;
     renderAll();
     showToast("已新建控制页");
+  });
+
+  $("#btn-open-inspector").addEventListener("click", () => {
+    state.sheetOpen = !state.sheetOpen;
+    $("#view-deck").classList.toggle("is-sheet-open", state.sheetOpen);
+    if (state.sheetOpen) renderInspector();
   });
 
   $("#btn-close-sheet").addEventListener("click", () => {

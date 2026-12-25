@@ -11,6 +11,15 @@
   --bg-inset: #0E1013;
   --bg-hover: #2B303A;
 
+  /* Hardware module surface differentiation */
+  --bg-tile-fader: #16191E;
+  --bg-tile-button: #22262F;
+  --bg-tile-button-hover: #292F3A;
+  --bg-tile-button-active: #1D2129;
+  --key-highlight: rgba(255, 255, 255, 0.085);
+  --key-lip: rgba(0, 0, 0, 0.44);
+  --bay-shadow: rgba(0, 0, 0, 0.34);
+
   --border-subtle: #2A2F39;
   --border-strong: #3F4756;
   --edge-highlight: rgba(255, 255, 255, 0.045);
@@ -19,23 +28,23 @@
   --text-secondary: #A1AAB8;
   --text-muted: #7E8796;
 
-  --accent: #4D8EFF;
+  --accent: #5294FF;
   --accent-solid: #2B6CF6;
   --accent-solid-hover: #3B7BFF;
   --accent-on-solid: #FFFFFF;
-  --accent-tint: rgba(77, 142, 255, 0.14);
+  --accent-tint: rgba(82, 148, 255, 0.16);
 
-  --ochre: #E5A132;
-  --ochre-tint: rgba(229, 161, 50, 0.15);
+  --ochre: #F0AD3C;
+  --ochre-tint: rgba(240, 173, 60, 0.16);
 
   --danger: #F05669;
   --danger-tint: rgba(240, 86, 105, 0.16);
 
-  --sage: #3CBA86;
-  --sage-tint: rgba(60, 186, 134, 0.15);
+  --sage: #40C48D;
+  --sage-tint: rgba(64, 196, 141, 0.16);
 
-  --violet: #9E82FF;
-  --violet-tint: rgba(158, 130, 255, 0.15);
+  --violet: #A48AFF;
+  --violet-tint: rgba(164, 138, 255, 0.16);
 
   /* Compatibility mapping for deck.json stored Accent values */
   --tile-blue: var(--accent);
@@ -49,9 +58,30 @@
 
   --focus-ring: #79ADFF;
 
+  /* Luminous fader fills & crisp needles (dark) */
+  --fader-fill-accent: linear-gradient(90deg, rgba(46, 114, 255, 0.56) 0%, rgba(88, 158, 255, 0.82) 100%);
+  --fader-needle-accent: #DFEEFF;
+  --fader-glow-accent: rgba(112, 176, 255, 0.55);
+
+  --fader-fill-ochre: linear-gradient(90deg, rgba(232, 158, 28, 0.64) 0%, rgba(255, 198, 72, 0.88) 100%);
+  --fader-needle-ochre: #FFF7DF;
+  --fader-glow-ochre: rgba(255, 208, 92, 0.52);
+
+  --fader-fill-sage: linear-gradient(90deg, rgba(42, 178, 122, 0.56) 0%, rgba(78, 220, 158, 0.80) 100%);
+  --fader-needle-sage: #DDFDF0;
+  --fader-glow-sage: rgba(86, 224, 164, 0.50);
+
+  --fader-fill-violet: linear-gradient(90deg, rgba(138, 106, 255, 0.56) 0%, rgba(178, 152, 255, 0.80) 100%);
+  --fader-needle-violet: #F0EBFF;
+  --fader-glow-violet: rgba(178, 150, 255, 0.50);
+
+  --fader-fill-muted: linear-gradient(90deg, rgba(118, 128, 144, 0.22) 0%, rgba(136, 146, 162, 0.34) 100%);
+  --fader-needle-muted: #9AA4B4;
+  --fader-glow-muted: transparent;
+
   /* Fader scale ticks */
-  --tick-color: rgba(255, 255, 255, 0.11);
-  --needle-color: #FFFFFF;
+  --tick-color: rgba(255, 255, 255, 0.22);
+  --fader-well-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.38);
   --slot-dash: rgba(255, 255, 255, 0.14);
   --slot-fill: rgba(255, 255, 255, 0.018);
 
@@ -102,6 +132,14 @@
   --bg-inset: #D8D5CD;
   --bg-hover: #EDEBE5;
 
+  --bg-tile-fader: #EEEDE7;
+  --bg-tile-button: #FCFBF8;
+  --bg-tile-button-hover: #FFFFFF;
+  --bg-tile-button-active: #EAE8E1;
+  --key-highlight: rgba(255, 255, 255, 0.95);
+  --key-lip: rgba(22, 24, 28, 0.12);
+  --bay-shadow: rgba(22, 24, 28, 0.07);
+
   --border-subtle: #CECBC2;
   --border-strong: #AFAEA4;
   --edge-highlight: rgba(255, 255, 255, 0.8);
@@ -129,8 +167,30 @@
   --violet-tint: rgba(101, 68, 209, 0.10);
 
   --focus-ring: #1D4ED8;
-  --tick-color: rgba(22, 24, 28, 0.14);
-  --needle-color: #FFFFFF;
+
+  /* Crisp fader fills & needles (light) */
+  --fader-fill-accent: linear-gradient(90deg, rgba(35, 85, 214, 0.34) 0%, rgba(46, 108, 242, 0.52) 100%);
+  --fader-needle-accent: #1841B4;
+  --fader-glow-accent: rgba(35, 85, 214, 0.22);
+
+  --fader-fill-ochre: linear-gradient(90deg, rgba(204, 130, 8, 0.38) 0%, rgba(232, 158, 24, 0.58) 100%);
+  --fader-needle-ochre: #8C5303;
+  --fader-glow-ochre: rgba(204, 130, 8, 0.22);
+
+  --fader-fill-sage: linear-gradient(90deg, rgba(24, 138, 90, 0.34) 0%, rgba(36, 172, 114, 0.52) 100%);
+  --fader-needle-sage: #116641;
+  --fader-glow-sage: rgba(28, 131, 87, 0.22);
+
+  --fader-fill-violet: linear-gradient(90deg, rgba(101, 68, 209, 0.34) 0%, rgba(128, 96, 234, 0.52) 100%);
+  --fader-needle-violet: #492BA8;
+  --fader-glow-violet: rgba(101, 68, 209, 0.22);
+
+  --fader-fill-muted: linear-gradient(90deg, rgba(96, 104, 118, 0.16) 0%, rgba(96, 104, 118, 0.26) 100%);
+  --fader-needle-muted: #5C6472;
+  --fader-glow-muted: transparent;
+
+  --tick-color: rgba(22, 24, 28, 0.18);
+  --fader-well-shadow: inset 0 1px 2px rgba(22, 24, 28, 0.11);
   --slot-dash: rgba(22, 24, 28, 0.18);
   --slot-fill: rgba(22, 24, 28, 0.025);
 
@@ -155,6 +215,7 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
+  overflow-x: hidden;
   background: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-ui);
@@ -347,6 +408,7 @@ button {
   color: var(--text-secondary);
   border: 1px solid var(--border-subtle);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .tag--accent {
@@ -502,7 +564,9 @@ button {
    ========================================================================== */
 
 .fader {
-  --fader-color: var(--accent);
+  --fader-fill: var(--fader-fill-accent);
+  --fader-needle: var(--fader-needle-accent);
+  --fader-glow: var(--fader-glow-accent);
   --fader-value: 68;
   display: flex;
   align-items: center;
@@ -512,29 +576,38 @@ button {
 }
 
 .fader--ochre {
-  --fader-color: var(--ochre);
+  --fader-fill: var(--fader-fill-ochre);
+  --fader-needle: var(--fader-needle-ochre);
+  --fader-glow: var(--fader-glow-ochre);
 }
 
 .fader--sage {
-  --fader-color: var(--sage);
+  --fader-fill: var(--fader-fill-sage);
+  --fader-needle: var(--fader-needle-sage);
+  --fader-glow: var(--fader-glow-sage);
 }
 
 .fader--violet {
-  --fader-color: var(--violet);
+  --fader-fill: var(--fader-fill-violet);
+  --fader-needle: var(--fader-needle-violet);
+  --fader-glow: var(--fader-glow-violet);
 }
 
 .fader.is-muted {
-  --fader-color: var(--text-muted);
+  --fader-fill: var(--fader-fill-muted);
+  --fader-needle: var(--fader-needle-muted);
+  --fader-glow: var(--fader-glow-muted);
 }
 
 .fader__track {
   position: relative;
-  flex: 1;
-  min-width: 80px;
+  flex: 1 1 0%;
+  min-width: 48px;
   height: 42px;
   border-radius: var(--radius-control);
   background: var(--bg-inset);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--fader-well-shadow);
   overflow: hidden;
   cursor: ew-resize;
   touch-action: none;
@@ -547,11 +620,11 @@ button {
 
 .fader--compact .fader__track {
   height: 40px;
-  min-width: 60px;
+  min-width: 40px;
 }
 
 .fader--compact .fader__readout {
-  min-width: 38px;
+  min-width: 36px;
   font-size: 19px;
 }
 
@@ -559,6 +632,7 @@ button {
 .fader__ticks {
   position: absolute;
   inset: 0;
+  z-index: 1;
   pointer-events: none;
   background-image: repeating-linear-gradient(
     to right,
@@ -578,23 +652,20 @@ button {
   bottom: 0;
   left: 0;
   width: calc(var(--fader-value) * 1%);
-  background: var(--fader-color);
-  opacity: 0.24;
+  background: var(--fader-fill);
   pointer-events: none;
-}
-
-[data-theme="light"] .fader__fill {
-  opacity: 0.18;
 }
 
 .fader__needle {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
+  top: 3px;
+  bottom: 3px;
   left: clamp(2px, calc(var(--fader-value) * 1% - 2px), calc(100% - 5px));
   width: 3px;
   border-radius: 2px;
-  background: var(--fader-color);
+  background: var(--fader-needle);
+  box-shadow: 0 0 6px var(--fader-glow);
+  z-index: 1;
   pointer-events: none;
 }
 
@@ -653,6 +724,8 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
+  width: 100%;
+  min-width: 0;
   min-height: 52px;
   padding: 6px var(--sp-3);
   background: var(--bg-surface);
@@ -660,11 +733,19 @@ button {
   flex-shrink: 0;
 }
 
-.topbar__left,
+.topbar__left {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .topbar__right {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  flex-shrink: 0;
   min-width: 0;
 }
 
@@ -682,6 +763,8 @@ button {
   align-items: center;
   gap: 2px;
   padding: 2px;
+  max-width: 100%;
+  min-width: 0;
   border-radius: var(--radius-control);
   background: var(--bg-inset);
   border: 1px solid var(--border-subtle);
@@ -739,6 +822,10 @@ button {
 
 .deck-shell.is-editing .normal-only {
   display: none;
+}
+
+.edit-narrow-only {
+  display: none !important;
 }
 
 /* ==========================================================================
@@ -819,11 +906,12 @@ button {
   border-radius: var(--radius-tile);
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  box-shadow: inset 0 1px 0 var(--edge-highlight);
   min-width: 0;
   overflow: hidden;
   transition: border-color var(--dur-snap) var(--ease-snap),
-              background-color var(--dur-snap) var(--ease-snap);
+              background-color var(--dur-snap) var(--ease-snap),
+              box-shadow var(--dur-snap) var(--ease-snap),
+              transform var(--dur-snap) var(--ease-snap);
 }
 
 .tile[data-accent="amber"] {
@@ -841,25 +929,41 @@ button {
   --tile-tint: var(--tile-violet-tint);
 }
 
-/* 2px machined left state rail (lit when active, muted, or action accent) */
-.tile::before {
-  content: "";
-  position: absolute;
-  top: 10px;
-  bottom: 10px;
-  left: 0;
-  width: 3px;
-  border-radius: 0 2px 2px 0;
-  background: transparent;
-  transition: background-color var(--dur-snap) var(--ease-snap);
+/* ---- Distinct hardware module treatments by kind ---- */
+
+/* Fader modules: recessed anodized instrument bays */
+.tile--fader {
+  background: var(--bg-tile-fader);
+  border-color: var(--border-subtle);
+  box-shadow: inset 0 1px 2px var(--bay-shadow);
 }
 
-.tile.is-lit::before {
-  background: var(--tile-accent);
+.tile--fader.is-muted-tile {
+  border-color: rgba(240, 86, 105, 0.45);
 }
 
-.tile.is-muted-tile::before {
-  background: var(--danger);
+[data-theme="light"] .tile--fader.is-muted-tile {
+  border-color: rgba(199, 46, 66, 0.45);
+}
+
+/* Action & toggle modules: raised tactile hardware keys */
+.tile--button {
+  background: var(--bg-tile-button);
+  border-color: var(--border-strong);
+  box-shadow: inset 0 1px 0 var(--key-highlight),
+              inset 0 -2px 0 var(--key-lip),
+              0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.tile--button.is-active-state {
+  border-color: color-mix(in srgb, var(--tile-accent) 52%, var(--border-strong));
+}
+
+/* Passive readout modules: calm flush matte display plates */
+.tile--readout {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  box-shadow: none;
 }
 
 /* Interactive action tiles */
@@ -870,13 +974,15 @@ button {
   height: 100%;
 }
 
-.tile--interactive:hover {
-  background: var(--bg-raised);
-  border-color: var(--border-strong);
+.tile--button.tile--interactive:hover {
+  background: var(--bg-tile-button-hover);
+  border-color: color-mix(in srgb, var(--tile-accent) 42%, var(--border-strong));
 }
 
-.tile--interactive:active {
-  background: var(--bg-hover);
+.tile--button.tile--interactive:active {
+  background: var(--bg-tile-button-active);
+  box-shadow: inset 0 1px 3px var(--bay-shadow);
+  transform: translateY(1px);
 }
 
 .tile.is-confirmed {
@@ -889,9 +995,14 @@ button {
   user-select: none;
 }
 
+.deck-shell.is-editing .tile:hover {
+  border-color: var(--border-strong);
+}
+
 .deck-shell.is-editing .tile.is-selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), inset 0 1px 0 var(--edge-highlight);
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-tint);
+  z-index: 2;
 }
 
 .tile__header {
@@ -946,6 +1057,12 @@ button {
   align-items: center;
   gap: 8px;
   width: 100%;
+  min-width: 0;
+}
+
+.tile__fader-row .fader {
+  flex: 1 1 0%;
+  width: auto;
   min-width: 0;
 }
 
@@ -1024,7 +1141,7 @@ button {
 
 .meter-row {
   display: grid;
-  grid-template-columns: 34px 1fr 48px;
+  grid-template-columns: 32px minmax(0, 1fr) 46px;
   align-items: center;
   gap: 8px;
 }
@@ -1082,48 +1199,31 @@ button {
 }
 
 /* Edit controls inside tile */
-.tile__edit-btn {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: var(--touch-min);
-  min-width: var(--touch-min);
-  padding: 0 10px;
-  margin: -6px -6px -6px 0;
-  border-radius: var(--radius-control);
-  background: var(--bg-raised);
-  border: 1px solid var(--border-subtle);
-  font-size: var(--type-caption);
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
-.tile__edit-btn:hover {
-  border-color: var(--accent);
-  color: var(--text-primary);
-}
-
-.deck-shell.is-editing .tile__edit-btn {
-  display: inline-flex;
-}
-
 .tile__resize-handle {
   display: none;
   position: absolute;
-  right: 5px;
-  bottom: 5px;
-  width: 11px;
-  height: 11px;
-  border-right: 2px solid var(--tile-accent);
-  border-bottom: 2px solid var(--tile-accent);
+  right: 6px;
+  bottom: 6px;
+  width: 13px;
+  height: 13px;
+  border-right: 2.5px solid var(--accent);
+  border-bottom: 2.5px solid var(--accent);
   border-radius: 0 0 3px 0;
-  opacity: 0.75;
+  opacity: 0;
   pointer-events: none;
+  transition: opacity var(--dur-snap) var(--ease-snap);
 }
 
 .deck-shell.is-editing .tile__resize-handle {
   display: block;
+}
+
+.deck-shell.is-editing .tile:hover .tile__resize-handle {
+  opacity: 0.4;
+}
+
+.deck-shell.is-editing .tile.is-selected .tile__resize-handle {
+  opacity: 1;
 }
 
 .deck-shell.is-editing .tile__body {
@@ -1748,8 +1848,8 @@ button {
 }
 
 .flyout-panel {
-  width: 356px;
-  max-width: 100%;
+  width: min(356px, 100%);
+  max-width: 356px;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-panel);
@@ -1771,12 +1871,14 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
+  min-width: 0;
 }
 
 .flyout-head__left {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .flyout-title {
@@ -1794,6 +1896,20 @@ button {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
+}
+
+.flyout-panel .fader {
+  gap: 8px;
+}
+
+.flyout-panel .fader__readout {
+  min-width: 42px;
+  font-size: 20px;
+}
+
+.flyout-panel .tile__fader-row {
+  gap: 6px;
 }
 
 .flyout-section {
@@ -1898,6 +2014,10 @@ button {
     display: inline-flex;
   }
 
+  .deck-shell.is-editing .edit-narrow-only {
+    display: inline-flex !important;
+  }
+
   /* Studio: sidebar collapses to top compact tab bar */
   .studio-shell.is-active {
     flex-direction: column;
@@ -1933,7 +2053,7 @@ button {
 
   .topbar__left,
   .topbar__right {
-    gap: 4px;
+    gap: 2px;
   }
 
   .brand-mark--hide-xs,
@@ -1948,8 +2068,13 @@ button {
     padding: 0;
   }
 
-  .page-tab {
+  .topbar .btn.edit-only:not(.btn--icon):not(.btn--icon-sm) {
     padding: 0 9px;
+    font-size: 12px;
+  }
+
+  .page-tab {
+    padding: 0 8px;
     font-size: 12px;
   }
 
@@ -1961,9 +2086,10 @@ button {
     padding: var(--sp-2);
   }
 
-  /* Clamp multi-column deck smoothly to 2 columns on narrow screens */
+  /* Clamp multi-column deck smoothly to 2 dense-packed columns on narrow screens */
   .deck-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-auto-flow: dense;
     grid-auto-rows: minmax(96px, auto);
     gap: 6px;
   }
@@ -1979,12 +2105,29 @@ button {
   }
 
   .clock-time {
-    font-size: 30px;
+    font-size: 28px;
+  }
+
+  .meter-row {
+    grid-template-columns: 28px minmax(0, 1fr) 42px;
+    gap: 6px;
+  }
+
+  .fader {
+    gap: 8px;
+  }
+
+  .fader__track {
+    min-width: 44px;
   }
 
   .fader__readout {
-    min-width: 40px;
-    font-size: 20px;
+    min-width: 38px;
+    font-size: 19px;
+  }
+
+  .tile__fader-row {
+    gap: 6px;
   }
 
   .palette-bar {
@@ -2007,14 +2150,35 @@ button {
 
   .flyout-stage {
     padding: var(--sp-2);
-    align-items: stretch;
+    align-items: flex-start;
     justify-content: flex-start;
   }
 
   .flyout-panel {
-    width: 100%;
+    width: min(356px, 100%);
+    max-width: 356px;
     padding: 12px 14px 14px;
     gap: 10px;
+  }
+}
+
+@media (max-width: 380px) {
+  .flyout-stage {
+    padding: 6px;
+  }
+
+  .flyout-panel {
+    padding: 10px 12px 12px;
+    gap: 10px;
+  }
+
+  .flyout-panel .fader {
+    gap: 6px;
+  }
+
+  .flyout-panel .fader__readout {
+    min-width: 38px;
+    font-size: 19px;
   }
 }
 

@@ -46,16 +46,22 @@ All tokens are defined as CSS custom properties on `:root` (dark default) and `[
 | `--text-primary` | `#F0F2F5` | `#16181C` | Primary titles, readouts, device names (AA/AAA) |
 | `--text-secondary` | `#A1AAB8` | `#4C5361` | Secondary labels, descriptions (≥ 6.5:1 contrast) |
 | `--text-muted` | `#7E8796` | `#606876` | Timestamps, secondary metadata (≥ 4.6:1 contrast) |
-| `--accent` | `#4D8EFF` | `#2355D6` | Primary cobalt text/strokes/active fader fill |
+| `--accent` | `#5294FF` | `#2355D6` | Primary cobalt text/strokes/selection ring |
 | `--accent-solid` | `#2B6CF6` | `#2355D6` | Primary solid buttons (white `#FFFFFF` text ≥ 5.0:1) |
-| `--accent-tint` | `rgba(77, 142, 255, 0.14)` | `rgba(35, 85, 214, 0.10)` | Active selection wash, active device row |
-| `--ochre` | `#E5A132` | `#AD6E08` | Display brightness fader, HDR indicator |
-| `--ochre-tint` | `rgba(229, 161, 50, 0.15)` | `rgba(173, 110, 8, 0.11)` | HDR chip, advisory banner tint |
+| `--accent-tint` | `rgba(82, 148, 255, 0.16)` | `rgba(35, 85, 214, 0.10)` | Active selection wash, active device row |
+| `--ochre` | `#F0AD3C` | `#AD6E08` | Display brightness fader, HDR indicator |
+| `--ochre-tint` | `rgba(240, 173, 60, 0.16)` | `rgba(173, 110, 8, 0.11)` | HDR chip, advisory banner tint |
 | `--danger` | `#F05669` | `#C72E42` | Mute active, error notices, remove action |
-| `--danger-tint` | `rgba(240, 86, 105, 0.15)` | `rgba(199, 46, 66, 0.10)` | Muted button fill, error callout surface |
-| `--sage` | `#3CBA86` | `#1C8357` | Host online dot, Bluetooth connected, comms sync |
-| `--sage-tint` | `rgba(60, 186, 134, 0.15)` | `rgba(28, 131, 87, 0.11)` | Connected badge, `mint` tile accent wash |
+| `--danger-tint` | `rgba(240, 86, 105, 0.16)` | `rgba(199, 46, 66, 0.10)` | Muted button fill, error callout surface |
+| `--sage` | `#40C48D` | `#1C8357` | Host online dot, Bluetooth connected, comms sync |
+| `--sage-tint` | `rgba(64, 196, 141, 0.16)` | `rgba(28, 131, 87, 0.11)` | Connected badge, `mint` tile accent wash |
 | `--focus-ring` | `#79ADFF` | `#1D4ED8` | 2px keyboard focus outline (`outline-offset: 2px`) |
+
+**Luminous Fader Fill & Needle Tokens:**
+Rather than multiplying a base accent at low opacity over `--bg-inset` (which turns cobalt muddy navy and ochre muddy brown in dark mode), each domain defines a calibrated directional fill gradient (`--fader-fill-*`) and a high-contrast needle (`--fader-needle-*`), with 10% scale ticks layered above the fill:
+- Audio Cobalt: `rgba(46,114,255,0.56) → rgba(88,158,255,0.82)` + `#DFEEFF` needle (dark) / `rgba(35,85,214,0.34) → rgba(46,108,242,0.52)` + `#1841B4` needle (light).
+- Display Ochre: `rgba(232,158,28,0.64) → rgba(255,198,72,0.88)` + `#FFF7DF` needle (dark) / `rgba(204,130,8,0.38) → rgba(232,158,24,0.58)` + `#8C5303` needle (light).
+- Mic Sage: `rgba(42,178,122,0.56) → rgba(78,220,158,0.80)` + `#DDFDF0` needle (dark) / `rgba(24,138,90,0.34) → rgba(36,172,114,0.52)` + `#116641` needle (light).
 
 **Compatibility mapping for `deck.json` stored tile accents (`Accent` field):**
 Existing user profiles store `"mint"`, `"blue"`, `"violet"`, or `"amber"`. Each maps cleanly to a calibrated token pair without breaking saved files:
@@ -157,7 +163,7 @@ One-sentence concept: A recessed dark-anodized grid tray crowned by a single 48 
 | +----------------------------------+ |
 +--------------------------------------+
 ```
-*Alignment & responsive rule:* Below `540px`, multi-column decks adapt cleanly to a 2-column grid (spanning full-width `span 2` for wide fader tiles) so touch targets never fall under 40 px and horizontal scroll never appears.
+*Alignment & responsive rule:* Below `540px`, multi-column decks adapt cleanly to a 2-column dense-packed grid (`grid-auto-flow: dense`, spanning full-width `span 2` for wide fader tiles and multi-line notes) so there are no empty row holes, touch targets never fall under 40 px, and horizontal scroll never appears.
 
 ---
 
@@ -191,19 +197,20 @@ One-sentence concept: The same canvas gains a 2 px ochre edit rail, recessed das
 **Narrow (360×320 / 480×640):**
 ```text
 +======================================+
-| [主页] [+页] [设置]    [取消] [保存]  |
+| [主页|工作] [+]     [≡] [取消] [保存] |
 +======================================+
 | ╔══════════════════════════════════╗ |
-| ║ ⋮⋮ 输出音量             [属性]   ║ |
-| ║  [████████████▏        ]    68% ◢║ |
+| ║ 输出音量             扬声器 (DAC) ║ |
+| ║ [████████████▏        ]  68% [🔇]◢║ |
 | ╚══════════════════════════════════╝ |
 | ┌ - - - - - - - ┐ ┌ - - - - - - - ┐ |
-| | ⋮⋮ 循环输出 [属性]| | ⋮⋮ 时钟   [属性]| |
+| | 循环输出       | | 时钟          | |
+| | 扬声器 (USB)   | | 14:08   周五  | |
 | └ - - - - - - - ┘ └ - - - - - - - ┘ |
 +--------------------------------------+
 | + [输出音量] [麦克风] [循环输出] [亮度]→|
 +--------------------------------------+
-  (Tapping [属性] opens a bottom-sheet inspector overlay with backdrop.)
+  (Clicking or pressing Enter on a tile selects it and opens the bottom-sheet inspector; the topbar [≡] button toggles it on demand.)
 ```
 
 ---
@@ -288,7 +295,10 @@ One-sentence concept: A zero-bloat 356 px hardware popover anchored above the sy
 
 ## 4. Tile Anatomy (All 12 Module Kinds)
 
-Every tile shares a clean architectural shell: `--bg-surface`, `1px solid var(--border-subtle)`, `10px` radius, a subtle `inset 0 1px 0 var(--edge-highlight)`, and a **2 px left state rail** that illuminates only when the tile has an active/warning/selected state (or carries the user's configured accent on action tiles).
+Tiles avoid the uniform "SaaS card kit" look by dropping decorative coloured left stripes and differentiating hardware surface treatment by module archetype (`10px` radius, crisp `1px` seams, functional colour strictly inside controls, icons, and state chips):
+- **Recessed Fader Bays (`tile--fader`):** `output-volume`, `input-volume`, `display-brightness`, `display-sdr` sit in a slightly darker recessed matte surface (`--bg-tile-fader`) with subtle top inner shadow; muted tiles signal state with a crimson border tint and crimson mute button.
+- **Raised Hardware Keys (`tile--button`):** `audio-device`, `audio-cycle`, `action`, `scene`, `bluetooth` read as pressable anodized hardware buttons (`--bg-tile-button`) with a top specular highlight bevel, `2px` bottom keycap lip, and tactile depression on press.
+- **Flush Matte Readouts (`tile--readout`):** `clock`, `performance`, `note` sit flush on `--bg-surface` with hairline borders and zero elevation, clearly distinguishing passive displays from interactive keys.
 
 | # | Kind (`deck.json`) | Chinese Label | Standard (≥ 2 rows or wide) | Dense (1-row compact) | Offline / Missing State |
 |---|---|---|---|---|---|
@@ -325,4 +335,15 @@ Following the `frontend-design` two-pass process, here is what I changed from my
 
 4. **Reworked narrow Edit Mode (`360×320` and `480×640`) to use a bottom-sheet inspector.**
    - *Why:* In the first wireframe, keeping even a narrow side inspector squeezed the editable grid below usable touch widths at 480 px.
-   - *Change:* Below `860px`, the inspector becomes an on-demand slide-up sheet triggered from the selected tile's `属性` button, keeping the grid and the horizontal module palette comfortably usable even on a 360×320 secondary display.
+   - *Change:* Below `860px`, the inspector becomes an on-demand slide-up sheet triggered directly by selecting a tile (or via the single contextual inspector icon in the edit topbar), keeping the grid and the horizontal module palette comfortably usable even on a 360×320 secondary display.
+
+---
+
+## 6. Pass 2 Changes
+
+1. **Horizontal overflow at narrow widths (≥ 360 px):** Removed fixed width / `min-width` bottlenecks across the topbar, fader rows, and tile internals. `.topbar__left` now flexes with `min-width: 0` while `.page-tabs` scrolls horizontally if needed and `.topbar__right` stays `flex-shrink: 0`; `.tile__fader-row .fader` uses `flex: 1 1 0%; width: auto; min-width: 0;`; `.fader__track` lowers `min-width` to `48px` (`40px` compact, `44px` narrow); `.meter-row` uses `minmax(0, 1fr)`; narrow typography/gaps tighten cleanly so nothing overflows horizontally at 360 px or 480 px.
+2. **Flyout window fit (320–400 px):** Changed `.flyout-panel` to `width: min(356px, 100%); max-width: 356px;` and aligned `.flyout-stage` top-left (`align-items: flex-start; justify-content: flex-start;`) below `540px` instead of stretching to `100%`. Tightened flyout fader gaps and readout widths (`min-width: 38–42px`) with `flex-shrink: 0` header actions so the header, fader track, percentage readout, and mute button fit cleanly on one line across 320–400 px.
+3. **Narrow grid packing:** Added `grid-auto-flow: dense;` to `.deck-grid` at `≤ 540px` and set `note` tiles to `--sm-span: 2` (full-width on narrow viewports) alongside fader tiles so single-column tiles pair up with zero empty half-row holes.
+4. **Dropped coloured left stripes & differentiated tile hardware treatments:** Removed `.tile::before` stripes completely. Split tiles into three material classes—recessed instrument bays (`.tile--fader`), raised tactile hardware keys with bevel + 2 px bottom lip + press depression (`.tile--button`), and flush matte readout plates (`.tile--readout`)—leaving functional colour inside fader fills, icons, cycle pips, and state chips.
+5. **Higher-luminance dark-mode fader fills & crisp needles:** Replaced the dim `opacity: 0.24` overlay with dedicated luminous directional gradient fill tokens (`--fader-fill-accent`, `--fader-fill-ochre`, `--fader-fill-sage`, `--fader-fill-violet`) and high-contrast needles (`#DFEEFF`, `#FFF7DF`, `#DDFDF0`) with 10% scale ticks layered above the fill, plus tuned light-mode fills while preserving AAA readout contrast.
+6. **Removed per-tile edit noise & preserved keyboard accessibility:** Dropped the `属性` button from every tile. Tiles are now selected by clicking directly, displaying a clear 2 px cobalt selection ring + halo and showing the corner resize handle prominently on the selected tile. All tiles in edit mode are keyboard-focusable (`tabindex="0"`, `role="button"`, `aria-pressed`) with `Enter` / `Space` selection (focus preserved across re-render) and inner fader/button tab stops suppressed; below `860px`, selecting a tile or tapping the single topbar inspector icon toggles the bottom-sheet inspector.
