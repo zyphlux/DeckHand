@@ -1,44 +1,97 @@
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, Emitter, EventTarget, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
 
-#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Kind {
-    Main,
-    Studio,
+#[derive(Debug, PartialEq)]
+pub enum Destination<'a> {
+    Main(Option<&'a str>),
     Flyout,
 }
 
-impl Kind {
+impl<'a> Destination<'a> {
     pub fn parse(args: &[String]) -> Self {
         match args
             .windows(2)
             .find(|pair| pair[0] == "--window")
             .map(|pair| pair[1].as_str())
         {
-            Some("studio") => Self::Studio,
+            Some("studio") => Self::Main(Some("devices")),
+            Some("main") => Self::Main(Some("control")),
             Some("flyout") => Self::Flyout,
-            _ => Self::Main,
+            _ => Self::Main(None),
+        }
+    }
+
+    fn from_ipc(kind: &str, view: Option<&'a str>) -> Result<Self, &'static str> {
+        if let Some(view) = view {
+            let mut parts = view.split('/');
+            if !matches!(
+                parts.next(),
+                Some("control" | "devices" | "automate" | "settings")
+            ) || parts.next().is_some_and(|section| {
+                !(1..=16).contains(&section.len())
+                    || !section.bytes().all(|b| b.is_ascii_lowercase())
+            }) || parts.next().is_some()
+            {
+                return Err("invalid_view");
+            }
+        }
+        match kind {
+            "main" => Ok(Self::Main(view)),
+            "flyout" => Ok(Self::Flyout),
+            _ => Err("invalid_window_kind"),
+        }
+    }
+
+    fn route(&self) -> String {
+        match self {
+            Self::Main(Some(view)) => format!("/?view={view}"),
+            Self::Main(None) => "/".into(),
+            Self::Flyout => "/flyout".into(),
         }
     }
 }
 
-#[tauri::command]
-pub async fn open_window(app: AppHandle, kind: Kind) -> Result<(), String> {
-    open(&app, kind).map_err(|e| format!("无法打开窗口：{e}"))
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Navigate<'a> {
+    view: &'a str,
 }
 
-pub fn open(app: &AppHandle, kind: Kind) -> tauri::Result<()> {
-    let (label, route, title) = match kind {
-        Kind::Main => ("main", "/", "DeckHand"),
-        Kind::Studio => ("studio", "/studio", "DeckHand · 工作室"),
-        Kind::Flyout => ("flyout", "/flyout", "DeckHand · 快速控制"),
+#[tauri::command]
+pub async fn open_window(
+    app: AppHandle,
+    kind: String,
+    view: Option<String>,
+) -> Result<(), &'static str> {
+    let destination = Destination::from_ipc(&kind, view.as_deref())?;
+    open(&app, destination).map_err(|e| {
+        eprintln!("Failed to open window: {e}");
+        "window_open_failed"
+    })
+}
+
+pub fn open(app: &AppHandle, destination: Destination<'_>) -> tauri::Result<()> {
+    let label = match destination {
+        Destination::Main(_) => "main",
+        Destination::Flyout => "flyout",
     };
     if let Some(window) = app.get_webview_window(label) {
         window.unminimize()?;
-        return window.set_focus();
+        window.set_focus()?;
+        if let Destination::Main(Some(view)) = destination {
+            window.emit_to(
+                EventTarget::webview_window(label),
+                "deckhand://navigate",
+                Navigate { view },
+            )?;
+        }
+        return Ok(());
     }
-    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(route.into())).title(title);
-    if kind != Kind::Flyout {
+    let builder =
+        WebviewWindowBuilder::new(app, label, WebviewUrl::App(destination.route().into()))
+            .title("DeckHand");
+    if destination != Destination::Flyout {
         builder
             .inner_size(1100., 760.)
             .min_inner_size(360., 320.)
@@ -79,18 +132,72 @@ pub fn on_event(window: &tauri::Window, event: &WindowEvent) {
     // Tauri destroys closed windows and exits on destruction of the last one.
 }
 
-#[test]
-fn routes() {
-    for (arg, expected) in [
-        ("main", Kind::Main),
-        ("studio", Kind::Studio),
-        ("flyout", Kind::Flyout),
-        ("https://example.org", Kind::Main),
-    ] {
-        assert_eq!(
-            Kind::parse(&["app".into(), "--window".into(), arg.into()]),
-            expected
-        );
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launch_routes() {
+        for (arg, route) in [
+            ("main", "/?view=control"),
+            ("studio", "/?view=devices"),
+            ("flyout", "/flyout"),
+            ("https://example.org", "/"),
+        ] {
+            assert_eq!(
+                Destination::parse(&["app".into(), "--window".into(), arg.into()]).route(),
+                route
+            );
+        }
+        assert_eq!(Destination::parse(&[]).route(), "/");
     }
-    assert_eq!(Kind::parse(&[]), Kind::Main);
+
+    #[test]
+    fn ipc_routes_and_payload() {
+        assert_eq!(Destination::from_ipc("main", None).unwrap().route(), "/");
+        assert_eq!(
+            Destination::from_ipc("flyout", None).unwrap().route(),
+            "/flyout"
+        );
+        for view in [
+            "control",
+            "devices/audio",
+            "automate/a",
+            "settings/abcdefghijklmnop",
+        ] {
+            let dest = Destination::from_ipc("main", Some(view)).unwrap();
+            assert_eq!(dest.route(), format!("/?view={view}"));
+            assert_eq!(
+                serde_json::to_value(Navigate { view }).unwrap(),
+                serde_json::json!({"View": view})
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_ipc_destinations() {
+        for kind in ["studio", "", "Main", "/flyout"] {
+            assert!(Destination::from_ipc(kind, None).is_err());
+        }
+        for view in [
+            "",
+            "studio",
+            "Devices",
+            "devices/",
+            "devices/audio/",
+            "devices/a/b",
+            "control/abcdefghijklmnopq",
+            "automate/A",
+            "devices/é",
+            "settings/a1",
+            "control/..",
+            "control?x",
+            "devices/audio#x",
+            "devices/%2f",
+        ] {
+            for kind in ["main", "flyout"] {
+                assert!(Destination::from_ipc(kind, Some(view)).is_err(), "{view}");
+            }
+        }
+    }
 }

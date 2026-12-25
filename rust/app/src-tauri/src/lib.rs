@@ -14,7 +14,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tauri::{Emitter, Manager, State};
-use windows::{Kind, open_window};
+use windows::{Destination, open_window};
 
 #[tauri::command]
 async fn host_call(command: Command) -> Result<Reply, String> {
@@ -149,7 +149,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(e) = windows::open(&app, Kind::parse(&args)) {
+                if let Err(e) = windows::open(&app, Destination::parse(&args)) {
                     eprintln!("{e}");
                 }
             });
@@ -163,7 +163,10 @@ pub fn run() {
             tauri::async_runtime::spawn(host::subscribe(move |state| {
                 let _ = handle.emit("deckhand://state", state);
             }));
-            windows::open(app.handle(), Kind::parse(&env::args().collect::<Vec<_>>()))?;
+            windows::open(
+                app.handle(),
+                Destination::parse(&env::args().collect::<Vec<_>>()),
+            )?;
             Ok(())
         })
         .on_window_event(windows::on_event)

@@ -61,13 +61,13 @@ fn page(name: &str, position: i32) -> DeckPage {
         columns: None,
     }
 }
-fn add(p: &mut DeckPage, kind: &str, title: &str, target: Option<&str>) {
+fn add(p: &mut DeckPage, kind: &str, target: Option<&str>) {
     let (width, height) = default_size(kind, 4);
     if let Ok(Some((x, y))) = find_space(p, 4, width, height) {
         p.widgets.push(DeckWidget {
             id: id(),
             kind: kind.into(),
-            title: title.into(),
+            title: String::new(),
             x,
             y,
             width,
@@ -92,39 +92,29 @@ pub fn create_from_devices(state: &DeviceState) -> DeckProfile {
 }
 fn compact(state: Option<&DeviceState>) -> DeckProfile {
     let mut home = page("主页", 0);
-    for (kind, title) in [
-        ("output-volume", "音量"),
-        ("input-volume", "麦克风"),
-        ("output-picker", "输出"),
-        ("media", "媒体"),
-    ] {
-        add(&mut home, kind, title, None)
+    for kind in ["output-volume", "input-volume", "output-picker", "media"] {
+        add(&mut home, kind, None)
     }
     if let Some(s) = state {
         // Reserve the final row for toggles after four fixed controls.
         for d in s.displays.iter().take(24 - 4 - 1) {
-            add(&mut home, "display-brightness", "", Some(&d.id))
+            add(&mut home, "display-brightness", Some(&d.id))
         }
     }
-    add(&mut home, "keep-awake", "保持唤醒", None);
-    add(&mut home, "lock", "锁屏", None);
+    add(&mut home, "keep-awake", None);
+    add(&mut home, "lock", None);
     if let Some(d) = state.and_then(|s| s.displays.iter().find(|d| d.hdr_supported)) {
-        add(&mut home, "hdr", "HDR", Some(&d.id))
+        add(&mut home, "hdr", Some(&d.id))
     }
     if let Some(b) = state.and_then(|s| s.bluetooth.first()) {
-        add(&mut home, "bluetooth", "蓝牙", Some(&b.id))
+        add(&mut home, "bluetooth", Some(&b.id))
     }
     let mut mixer = page("混音", 1);
-    add(&mut mixer, "mixer", "混音", None);
+    add(&mut mixer, "mixer", None);
     // The tray flyout gets its own short page instead of the whole home page.
     let mut tray = page("托盘", 2);
-    for (kind, title) in [
-        ("output-volume", "音量"),
-        ("output-picker", "输出"),
-        ("input-volume", "麦克风"),
-        ("media", "媒体"),
-    ] {
-        add(&mut tray, kind, title, None)
+    for kind in ["output-volume", "output-picker", "input-volume", "media"] {
+        add(&mut tray, kind, None)
     }
     DeckProfile {
         version: 1,
