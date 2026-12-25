@@ -1,0 +1,569 @@
+/* ==========================================================================
+   DeckHand UI v2 — Anodized Studio Console
+   Global design tokens (dark default + light theme) and shared primitives.
+   Component-specific styles live scoped inside each .svelte file.
+   ========================================================================== */
+
+:root {
+  /* ---- Core Palette & Semantic Tokens (Dark Default) ---- */
+  --bg-canvas: #121417;
+  --bg-surface: #1B1E23;
+  --bg-raised: #23272F;
+  --bg-inset: #0E1013;
+  --bg-hover: #2B303A;
+
+  /* Hardware module surface differentiation */
+  --bg-tile-fader: #16191E;
+  --bg-tile-button: #22262F;
+  --bg-tile-button-hover: #292F3A;
+  --bg-tile-button-active: #1D2129;
+  --key-highlight: rgba(255, 255, 255, 0.085);
+  --key-lip: rgba(0, 0, 0, 0.44);
+  --bay-shadow: rgba(0, 0, 0, 0.34);
+
+  --border-subtle: #2A2F39;
+  --border-strong: #3F4756;
+  --edge-highlight: rgba(255, 255, 255, 0.045);
+
+  --text-primary: #F0F2F5;
+  --text-secondary: #A1AAB8;
+  --text-muted: #7E8796;
+
+  --accent: #5294FF;
+  --accent-solid: #2B6CF6;
+  --accent-solid-hover: #3B7BFF;
+  --accent-on-solid: #FFFFFF;
+  --accent-tint: rgba(82, 148, 255, 0.16);
+
+  --ochre: #F0AD3C;
+  --ochre-tint: rgba(240, 173, 60, 0.16);
+
+  --danger: #F05669;
+  --danger-tint: rgba(240, 86, 105, 0.16);
+
+  --sage: #40C48D;
+  --sage-tint: rgba(64, 196, 141, 0.16);
+
+  --violet: #A48AFF;
+  --violet-tint: rgba(164, 138, 255, 0.16);
+
+  /* Compatibility mapping for deck.json stored Accent values */
+  --tile-blue: var(--accent);
+  --tile-blue-tint: var(--accent-tint);
+  --tile-amber: var(--ochre);
+  --tile-amber-tint: var(--ochre-tint);
+  --tile-mint: var(--sage);
+  --tile-mint-tint: var(--sage-tint);
+  --tile-violet: var(--violet);
+  --tile-violet-tint: var(--violet-tint);
+
+  --focus-ring: #79ADFF;
+
+  /* Luminous fader fills & crisp needles (dark) */
+  --fader-fill-accent: linear-gradient(90deg, rgba(46, 114, 255, 0.56) 0%, rgba(88, 158, 255, 0.82) 100%);
+  --fader-needle-accent: #DFEEFF;
+  --fader-glow-accent: rgba(112, 176, 255, 0.55);
+
+  --fader-fill-ochre: linear-gradient(90deg, rgba(232, 158, 28, 0.64) 0%, rgba(255, 198, 72, 0.88) 100%);
+  --fader-needle-ochre: #FFF7DF;
+  --fader-glow-ochre: rgba(255, 208, 92, 0.52);
+
+  --fader-fill-sage: linear-gradient(90deg, rgba(42, 178, 122, 0.56) 0%, rgba(78, 220, 158, 0.80) 100%);
+  --fader-needle-sage: #DDFDF0;
+  --fader-glow-sage: rgba(86, 224, 164, 0.50);
+
+  --fader-fill-violet: linear-gradient(90deg, rgba(138, 106, 255, 0.56) 0%, rgba(178, 152, 255, 0.80) 100%);
+  --fader-needle-violet: #F0EBFF;
+  --fader-glow-violet: rgba(178, 150, 255, 0.50);
+
+  --fader-fill-muted: linear-gradient(90deg, rgba(118, 128, 144, 0.22) 0%, rgba(136, 146, 162, 0.34) 100%);
+  --fader-needle-muted: #9AA4B4;
+  --fader-glow-muted: transparent;
+
+  /* Fader scale ticks & edit grid slots */
+  --tick-color: rgba(255, 255, 255, 0.22);
+  --fader-well-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.38);
+  --slot-dash: rgba(255, 255, 255, 0.14);
+  --slot-fill: rgba(255, 255, 255, 0.018);
+
+  /* ---- Typography (Windows 11 pre-installed faces) ---- */
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-display: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+
+  --type-hero: 38px;
+  --type-metric: 24px;
+  --type-title: 22px;
+  --type-heading: 14px;
+  --type-body: 13px;
+  --type-caption: 12px;
+  --type-micro: 11px;
+
+  /* ---- Spacing ---- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --touch-min: 40px;
+
+  /* ---- Tiered Radii ---- */
+  --radius-panel: 12px;
+  --radius-tile: 10px;
+  --radius-control: 6px;
+  --radius-tag: 4px;
+
+  /* ---- Elevation ---- */
+  --elev-float: 0 14px 36px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.28);
+
+  /* ---- Motion ---- */
+  --dur-snap: 110ms;
+  --dur-panel: 180ms;
+  --ease-snap: cubic-bezier(0.2, 0, 0, 1);
+  --ease-panel: cubic-bezier(0.16, 1, 0.3, 1);
+
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg-canvas: #E4E2DC;
+  --bg-surface: #F6F5F1;
+  --bg-raised: #FFFFFF;
+  --bg-inset: #D8D5CD;
+  --bg-hover: #EDEBE5;
+
+  --bg-tile-fader: #EEEDE7;
+  --bg-tile-button: #FCFBF8;
+  --bg-tile-button-hover: #FFFFFF;
+  --bg-tile-button-active: #EAE8E1;
+  --key-highlight: rgba(255, 255, 255, 0.95);
+  --key-lip: rgba(22, 24, 28, 0.12);
+  --bay-shadow: rgba(22, 24, 28, 0.07);
+
+  --border-subtle: #CECBC2;
+  --border-strong: #AFAEA4;
+  --edge-highlight: rgba(255, 255, 255, 0.8);
+
+  --text-primary: #16181C;
+  --text-secondary: #4C5361;
+  --text-muted: #606876;
+
+  --accent: #2355D6;
+  --accent-solid: #2355D6;
+  --accent-solid-hover: #1D49BA;
+  --accent-on-solid: #FFFFFF;
+  --accent-tint: rgba(35, 85, 214, 0.10);
+
+  --ochre: #AD6E08;
+  --ochre-tint: rgba(173, 110, 8, 0.11);
+
+  --danger: #C72E42;
+  --danger-tint: rgba(199, 46, 66, 0.10);
+
+  --sage: #1C8357;
+  --sage-tint: rgba(28, 131, 87, 0.11);
+
+  --violet: #6544D1;
+  --violet-tint: rgba(101, 68, 209, 0.10);
+
+  --focus-ring: #1D4ED8;
+
+  /* Crisp fader fills & needles (light) */
+  --fader-fill-accent: linear-gradient(90deg, rgba(35, 85, 214, 0.34) 0%, rgba(46, 108, 242, 0.52) 100%);
+  --fader-needle-accent: #1841B4;
+  --fader-glow-accent: rgba(35, 85, 214, 0.22);
+
+  --fader-fill-ochre: linear-gradient(90deg, rgba(204, 130, 8, 0.38) 0%, rgba(232, 158, 24, 0.58) 100%);
+  --fader-needle-ochre: #8C5303;
+  --fader-glow-ochre: rgba(204, 130, 8, 0.22);
+
+  --fader-fill-sage: linear-gradient(90deg, rgba(24, 138, 90, 0.34) 0%, rgba(36, 172, 114, 0.52) 100%);
+  --fader-needle-sage: #116641;
+  --fader-glow-sage: rgba(28, 131, 87, 0.22);
+
+  --fader-fill-violet: linear-gradient(90deg, rgba(101, 68, 209, 0.34) 0%, rgba(128, 96, 234, 0.52) 100%);
+  --fader-needle-violet: #492BA8;
+  --fader-glow-violet: rgba(101, 68, 209, 0.22);
+
+  --fader-fill-muted: linear-gradient(90deg, rgba(96, 104, 118, 0.16) 0%, rgba(96, 104, 118, 0.26) 100%);
+  --fader-needle-muted: #5C6472;
+  --fader-glow-muted: transparent;
+
+  --tick-color: rgba(22, 24, 28, 0.18);
+  --fader-well-shadow: inset 0 1px 2px rgba(22, 24, 28, 0.11);
+  --slot-dash: rgba(22, 24, 28, 0.18);
+  --slot-fill: rgba(22, 24, 28, 0.025);
+
+  --elev-float: 0 14px 32px rgba(18, 22, 28, 0.16), 0 2px 6px rgba(18, 22, 28, 0.08);
+
+  color-scheme: light;
+}
+
+/* ==========================================================================
+   Base Reset & Accessibility
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow-x: hidden;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--type-body);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.tabular {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   Shared Controls (Buttons, Tags, Keycaps, Status Dots, Inputs, Switches)
+   ========================================================================== */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--touch-min);
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  font-size: var(--type-body);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--dur-snap) var(--ease-snap),
+              border-color var(--dur-snap) var(--ease-snap),
+              color var(--dur-snap) var(--ease-snap);
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn--primary {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: var(--accent-on-solid);
+}
+
+.btn--primary:hover:not(:disabled) {
+  background: var(--accent-solid-hover);
+  border-color: var(--accent-solid-hover);
+}
+
+.btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+.btn--ghost:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.btn--danger {
+  background: var(--danger-tint);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.btn--danger:hover:not(:disabled) {
+  background: var(--danger);
+  color: #FFFFFF;
+}
+
+.btn--icon {
+  width: var(--touch-min);
+  min-width: var(--touch-min);
+  height: var(--touch-min);
+  padding: 0;
+}
+
+.btn--muted-active {
+  background: var(--danger-tint);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.btn--muted-active:hover:not(:disabled) {
+  background: var(--danger-tint);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--radius-tag);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tag--accent {
+  background: var(--accent-tint);
+  color: var(--accent);
+  border-color: transparent;
+}
+
+.tag--ochre {
+  background: var(--ochre-tint);
+  color: var(--ochre);
+  border-color: transparent;
+}
+
+.tag--sage {
+  background: var(--sage-tint);
+  color: var(--sage);
+  border-color: transparent;
+}
+
+.tag--violet {
+  background: var(--violet-tint);
+  color: var(--violet);
+  border-color: transparent;
+}
+
+.tag--danger {
+  background: var(--danger-tint);
+  color: var(--danger);
+  border-color: transparent;
+}
+
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--radius-tag);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+  font-family: var(--font-mono);
+  font-size: var(--type-micro);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sage);
+  flex-shrink: 0;
+}
+
+.status-dot--off {
+  background: var(--border-strong);
+}
+
+.status-dot--warn {
+  background: var(--ochre);
+}
+
+.status-dot--danger {
+  background: var(--danger);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field__label {
+  font-size: var(--type-caption);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.input,
+.select,
+.textarea {
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  font-size: var(--type-body);
+  transition: border-color var(--dur-snap) var(--ease-snap);
+}
+
+.input:hover,
+.select:hover,
+.textarea:hover {
+  border-color: var(--border-strong);
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-tint);
+}
+
+.textarea {
+  min-height: 72px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.switch {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+  transition: background-color var(--dur-snap) var(--ease-snap),
+              border-color var(--dur-snap) var(--ease-snap);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transition: transform var(--dur-snap) var(--ease-snap),
+              background-color var(--dur-snap) var(--ease-snap);
+}
+
+.switch[data-checked="true"] {
+  background: var(--sage);
+  border-color: var(--sage);
+}
+
+.switch[data-checked="true"]::after {
+  transform: translateX(20px);
+  background: #FFFFFF;
+}
+
+.advisory {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--ochre-tint);
+  border: 1px solid transparent;
+  border-left: 3px solid var(--ochre);
+  font-size: var(--type-caption);
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+
+.advisory--danger {
+  background: var(--danger-tint);
+  border-left-color: var(--danger);
+  color: var(--danger);
+}
+
+.notice-inline {
+  margin: 0;
+  font-size: var(--type-caption);
+  color: var(--ochre);
+  line-height: 1.45;
+}
+
+.notice-inline--danger {
+  color: var(--danger);
+}
+
+/* ==========================================================================
+   Reduced Motion
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
