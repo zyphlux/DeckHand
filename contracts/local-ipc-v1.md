@@ -1,0 +1,23 @@
+# M1 本地协议
+
+实现：src/DeskControl.Host/PipeProtocol.cs；数据模型：Domain/Models.cs。
+
+传输：当前用户权限的 Named Pipe，名称包含用户 SID 的 SHA-256 前缀和 Windows 会话 ID。每次连接一个请求/一个响应；不开放 TCP 端口。长度帧为 4 字节 little-endian int32 + UTF-8 JSON，最大 1 MiB。
+
+JSON 当前使用 .NET 属性名大小写：Id、Type、ResourceId、Value、Version。字段名大小写敏感；不能直接套用尚未实现的 HTTP 草案。
+
+```json
+{"Id":"945b9bf5-b520-4f01-a23a-4cc0489b9e74","Type":"display.brightness.set","ResourceId":"display-device-path","Value":50,"Version":1}
+```
+
+响应含 Id、Success、Code、Message、State、Value。State 含 Epoch、Sequence、ObservedAt、Devices。请求设置成功后，Value 为已回读/量化的百分比；State 为主机观测快照。
+
+动作：state.get、audio.volume.set、audio.output.set、display.brightness.set、display.sdrWhiteLevel.set、bluetooth.connect、bluetooth.disconnect。生命周期动作 host.ping/host.stop 由主机处理。
+
+M2 增量：audio.input.set、audio.input.volume.set、audio.mute.set、audio.input.mute.set、metrics.get；静音值仅允许 0/1。action.save/run/delete 与 scene.save/run/delete 管理本地保存动作，配置通过 Command.Action / Command.Scene 传入；执行按 ResourceId 引用已保存项。此配置写入只存在于当前用户本地 IPC，不应直接作为未来手机端接口暴露。性能响应使用 Reply.Metrics，不触发全套显示器读取。
+
+约束：未知动作、错误版本、空资源和范围外数值拒绝。单主机串行执行，排队超过 2 秒返回 BUSY；客户端请求超时 35 秒，不自动重放。显示器工作进程限时 10 秒，超时终止并报告未确认。窗口侧滑块合并请求 220 ms。
+
+去重范围：同一主机 epoch 内最近 256 个已处理请求，按命令 GUID 匹配；相同 ID 不同参数返回 ID_CONFLICT。该缓存不跨主机重启，不能用于自动重试副作用操作。命令错误可能是执行后的读回失败，使用 UNKNOWN 避免声称操作未发生。
+
+M1 为请求/响应快照，尚未实现持续订阅、外部设备变更推送和 HTTP/WSS。跨端推送在后续阶段引入；当前用户可点击刷新。
