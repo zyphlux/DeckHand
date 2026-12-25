@@ -152,3 +152,68 @@ The v1 design gave each kind its own colour, and the user liked that. Restore it
 - **Page settings:** a switch "用作托盘快捷面板 / Use as tray panel" (only one page at a time). The flyout's pencil button opens the main window in edit mode on the flyout page via `open_window('main')` plus a startup hint, e.g. a `?edit=<pageId>` query handled by the main route.
 - The flyout lays out its page as one column of full-width rows: sliders, pickers and media each take a full row, and 1×1 toggles/buttons pack 4 per row. It ignores the page's column count, so nothing gets squeezed.
 - **General rule for every window:** if a column would be narrower than 84 px, the grid falls back to the same stacked single-column layout (ordered by y, x). A slider must never shrink to a stub like "Odys…".
+
+## 8. One window, redesigned interaction (user feedback: "combine Studio and the control panel into a single tab so we don't have too many tabs open; redesign the overall interaction logic")
+
+### 8.1 Windows
+
+There are only two windows: **main** and the tray **flyout**. The separate Studio window is removed.
+
+- `--window studio` (tray, old shortcuts, single-instance) opens or focuses **main** and navigates to the Devices view.
+- `open_window(kind, view?)`: `kind` is `main` or `flyout`. `view` is one of `control | devices | automate | settings`, optionally followed by `/<section>` (e.g. `devices/audio`). Rust validates it, then either loads `/?view=…` for a new window or emits `deckhand://navigate { View }` to an existing one.
+- **Tray menu:**
+  - 打开 DeckHand / Open DeckHand → main, control view
+  - 设备 / Devices → main, devices view
+  - separator
+  - 退出 DeckHand / Quit DeckHand
+
+  Left click opens the flyout.
+- **Window titles:** main is "DeckHand"; the flyout is "DeckHand". There are no Chinese strings in Rust window code.
+
+### 8.2 Information architecture (main window)
+
+A **left navigation rail** (56 px, icons with tooltips; it expands to 200 px with labels when the window is ≥ 1100 px wide; it becomes a bottom tab bar under 560 px wide) has four destinations, in order:
+
+1. **控制 / Control:** the quick panel (deck pages). This is the default view.
+2. **设备 / Devices:** the former Studio sections, as one scrollable page with sticky section chips:
+   - 音频 / Audio: outputs and inputs, set default, communications sync, per-app volumes
+   - 显示 / Displays: brightness, SDR white, HDR
+   - 蓝牙 / Bluetooth
+   - 性能 / Performance
+3. **自动化 / Automate:** scenes and actions (create, edit, run, delete).
+4. **设置 / Settings:**
+   - language (中文 / English / System)
+   - theme
+   - tray panel (choose the flyout page, or edit it)
+   - comms sync toggles (moved here from Audio, also linked from there)
+   - about (version, host status, memory)
+
+There is a **single top bar per view (44 px):**
+- the view title on the left
+- view-specific actions on the right: Control has page tabs, edit and time; Devices and Automate have a search/filter only if needed
+- the global offline indicator (only when offline)
+
+**The ⋯ overflow menu is removed**: everything it held now lives in Settings. Theme gets a quick toggle at the bottom of the rail.
+
+### 8.3 Interaction rules
+
+- **Use first, edit second.** In Control, a tap or drag operates the control.
+- **Context menu:** right-click or long-press (500 ms) on a control opens 编辑 / Edit…, 换颜色 / Colour, 更换目标 / Change target, 移到页面 / Move to page, 删除 / Remove. This allows small changes without entering layout edit mode. Edit… opens the inspector as a right-side sheet over the panel.
+- **Layout edit mode** (pencil or the E key) is for arranging. The palette is a bottom sheet, and Done/Cancel sit in the top bar. Esc cancels (with confirmation if the draft changed).
+- **Pages:** tabs in the Control top bar; ←/→ or Ctrl+Tab switch pages; "+" appears in edit mode; a page's own settings are in its tab context menu (rename, columns, set as home, use as tray panel, delete).
+- **Navigation keyboard:** Ctrl+1…4 switch views. The rail is fully keyboard-reachable with a visible focus ring.
+- The last view and page are remembered in `localStorage` and restored on open.
+- **Flyout:** its pencil opens main → Control in edit mode on the flyout page. A small "打开 DeckHand / Open DeckHand" link sits at the bottom.
+- Every destructive action uses an inline confirm (a second click within 3 s), not a modal.
+
+## 9. Complete bilingual coverage
+
+- **No hard-coded user-facing string anywhere in `src/`** except stored user data and the language endonyms. Remove the unused legacy `components/tiles/*` (ActionTile etc.).
+- **System names:** stored names that equal a known default are *system names* and are shown translated:
+  - pages: 快捷/Quick, 主页/Home, 设备/Devices, 混音/Mixer, 托盘/Tray
+  - widget titles equal to a known default kind label in either language, such as 声音, 音量, 此刻, 负载, 麦克风, 输出, 媒体, 保持唤醒, 锁屏, 蓝牙, 切换, HDR
+  
+  Widget titles that match are treated as empty (automatic, translated). Renaming makes a name user data, which is never translated.
+- New default decks written by core store **empty** widget titles, so they are automatic. Page names stay as the Chinese system names (mapped on display).
+- **Host state text** (`BluetoothStatus`, `BluetoothError`, `WorkflowError` and any other Chinese status string in `DeviceState`) goes through the same translation table as host errors.
+- **Date and time** use `Intl` with the active locale.
