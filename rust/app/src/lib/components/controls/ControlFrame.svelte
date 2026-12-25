@@ -1,0 +1,319 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import type { DeckWidget } from "$lib/api/types";
+  import { getKindMeta } from "$lib/deck/rules";
+
+  interface Props {
+    widget: DeckWidget;
+    editing: boolean;
+    selected: boolean;
+    /** Filled accent surface for "on" states (toggles). */
+    active?: boolean;
+    /** Subtle danger border for muted sliders. */
+    muted?: boolean;
+    /** Whole-cell button behavior (toggles & buttons). */
+    interactive?: boolean;
+    disabled?: boolean;
+    busy?: boolean;
+    pressed?: boolean;
+    ariaLabel?: string;
+    tooltip?: string;
+    onAction?: () => void;
+    onSelect?: (id: string, viaKeyboard: boolean) => void;
+    onStartMove?: (widget: DeckWidget, e: PointerEvent) => void;
+    onStartResize?: (widget: DeckWidget, e: PointerEvent) => void;
+    children: Snippet;
+  }
+
+  let {
+    widget,
+    editing,
+    selected,
+    active = false,
+    muted = false,
+    interactive = false,
+    disabled = false,
+    busy = false,
+    pressed = undefined,
+    ariaLabel = undefined,
+    tooltip = undefined,
+    onAction,
+    onSelect,
+    onStartMove,
+    onStartResize,
+    children,
+  }: Props = $props();
+
+  const meta = $derived(getKindMeta(widget.Kind));
+  const accent = $derived(widget.Accent || meta.accent);
+  const fullRowNarrow = $derived(
+    meta.renderType === "slider" ||
+      meta.renderType === "picker" ||
+      meta.renderType === "media" ||
+      meta.renderType === "mixer" ||
+      meta.renderType === "note"
+  );
+  const narrowSpan = $derived(fullRowNarrow ? 4 : Math.min(4, widget.Width));
+  const gridStyle = $derived(
+    `grid-column: ${widget.X + 1} / span ${widget.Width}; grid-row: ${widget.Y + 1} / span ${widget.Height}; --narrow-span: ${narrowSpan}; --row-span: ${widget.Height};`
+  );
+
+  function handleEditClick(): void {
+    onSelect?.(widget.Id, false);
+  }
+
+  function handleEditKeyDown(e: KeyboardEvent): void {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onSelect?.(widget.Id, true);
+    }
+  }
+
+  function handleMovePointerDown(e: PointerEvent): void {
+    if (!editing || e.button !== 0) return;
+    onSelect?.(widget.Id, false);
+    onStartMove?.(widget, e);
+  }
+
+  function handleResizePointerDown(e: PointerEvent): void {
+    if (!editing || e.button !== 0) return;
+    e.stopPropagation();
+    onSelect?.(widget.Id, false);
+    onStartResize?.(widget, e);
+  }
+</script>
+
+{#if editing}
+  <div
+    class={[
+      "ctrl",
+      "is-editing",
+      {
+        "is-selected": selected,
+        "is-active": active,
+        "is-muted": muted,
+      },
+    ]}
+    style={gridStyle}
+    data-widget-id={widget.Id}
+    data-accent={accent}
+    role="button"
+    tabindex="0"
+    aria-pressed={selected}
+    aria-label="选择控件：{ariaLabel || widget.Title || meta.label}"
+    onclick={handleEditClick}
+    onkeydown={handleEditKeyDown}
+    onpointerdown={handleMovePointerDown}
+  >
+    <div class="ctrl__content ctrl__content--inert">
+      {@render children()}
+    </div>
+
+    <div
+      class="ctrl__resize-zone"
+      title="拖动调整大小"
+      aria-hidden="true"
+      onpointerdown={handleResizePointerDown}
+    >
+      <span class="ctrl__resize-handle"></span>
+    </div>
+  </div>
+{:else if interactive}
+  <button
+    type="button"
+    class={[
+      "ctrl",
+      "ctrl--interactive",
+      {
+        "is-active": active,
+        "is-muted": muted,
+        "is-busy": busy,
+        "is-disabled": disabled,
+      },
+    ]}
+    style={gridStyle}
+    data-widget-id={widget.Id}
+    data-accent={accent}
+    title={tooltip}
+    aria-label={ariaLabel}
+    aria-pressed={pressed}
+    disabled={disabled || busy}
+    onclick={() => onAction?.()}
+  >
+    <div class="ctrl__content">
+      {@render children()}
+    </div>
+  </button>
+{:else}
+  <div
+    class={[
+      "ctrl",
+      {
+        "is-active": active,
+        "is-muted": muted,
+        "is-disabled": disabled,
+      },
+    ]}
+    style={gridStyle}
+    data-widget-id={widget.Id}
+    data-accent={accent}
+    title={tooltip}
+  >
+    <div class="ctrl__content">
+      {@render children()}
+    </div>
+  </div>
+{/if}
+
+<style>
+  .ctrl {
+    --ctrl-accent: var(--tile-blue);
+    --ctrl-tint: var(--tile-blue-tint);
+    --ctrl-solid: var(--tile-blue-solid);
+    --ctrl-on: var(--tile-blue-on);
+    position: relative;
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    border-radius: var(--radius-tile);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    overflow: hidden;
+    container-type: inline-size;
+    transition:
+      background-color var(--dur-state) var(--ease-snap),
+      border-color var(--dur-state) var(--ease-snap),
+      color var(--dur-state) var(--ease-snap),
+      opacity var(--dur-state) var(--ease-snap);
+  }
+
+  .ctrl[data-accent="amber"] {
+    --ctrl-accent: var(--tile-amber);
+    --ctrl-tint: var(--tile-amber-tint);
+    --ctrl-solid: var(--tile-amber-solid);
+    --ctrl-on: var(--tile-amber-on);
+  }
+
+  .ctrl[data-accent="mint"] {
+    --ctrl-accent: var(--tile-mint);
+    --ctrl-tint: var(--tile-mint-tint);
+    --ctrl-solid: var(--tile-mint-solid);
+    --ctrl-on: var(--tile-mint-on);
+  }
+
+  .ctrl[data-accent="violet"] {
+    --ctrl-accent: var(--tile-violet);
+    --ctrl-tint: var(--tile-violet-tint);
+    --ctrl-solid: var(--tile-violet-solid);
+    --ctrl-on: var(--tile-violet-on);
+  }
+
+  /* One solid accent fill for "on" */
+  .ctrl.is-active {
+    background: var(--ctrl-solid);
+    border-color: var(--ctrl-solid);
+    color: var(--ctrl-on);
+  }
+
+  .ctrl.is-muted {
+    border-color: color-mix(in srgb, var(--danger) 48%, var(--border-subtle));
+  }
+
+  .ctrl--interactive {
+    cursor: pointer;
+    text-align: center;
+  }
+
+  .ctrl--interactive:hover:not(:disabled) {
+    background: var(--bg-raised);
+    border-color: var(--border-strong);
+  }
+
+  .ctrl--interactive.is-active:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--ctrl-solid) 88%, #ffffff 12%);
+    border-color: var(--ctrl-solid);
+  }
+
+  .ctrl--interactive:active:not(:disabled) {
+    opacity: 0.86;
+  }
+
+  .ctrl.is-disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  .ctrl.is-busy {
+    opacity: 0.72;
+    cursor: wait;
+  }
+
+  .ctrl__content {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .ctrl__content--inert {
+    pointer-events: none;
+  }
+
+  /* Edit mode */
+  .ctrl.is-editing {
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+  }
+
+  .ctrl.is-editing:active {
+    cursor: grabbing;
+  }
+
+  .ctrl.is-editing:hover {
+    border-color: var(--border-strong);
+  }
+
+  .ctrl.is-editing.is-selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+    z-index: 2;
+  }
+
+  .ctrl__resize-zone {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 22px;
+    height: 22px;
+    cursor: nwse-resize;
+    touch-action: none;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding: 4px;
+    z-index: 3;
+  }
+
+  .ctrl__resize-handle {
+    width: 10px;
+    height: 10px;
+    border-right: 2px solid var(--accent);
+    border-bottom: 2px solid var(--accent);
+    border-radius: 0 0 2px 0;
+    opacity: 0.35;
+    transition: opacity var(--dur-state) var(--ease-snap);
+  }
+
+  .ctrl.is-editing:hover .ctrl__resize-handle {
+    opacity: 0.7;
+  }
+
+  .ctrl.is-editing.is-selected .ctrl__resize-handle {
+    opacity: 1;
+  }
+</style>

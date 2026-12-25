@@ -9,6 +9,7 @@ import type {
 } from "$lib/api/types";
 import {
   columnsOf,
+  defaultSizeForKind,
   findSpace,
   getKindMeta,
   newUuid,
@@ -226,8 +227,7 @@ class AppStore {
 
     const cols = columnsOf(profile, page);
     const meta = getKindMeta(kind);
-    const width = Math.min(meta.defaultW, cols);
-    const height = meta.defaultH;
+    const { width, height } = defaultSizeForKind(kind, cols);
     const spot = findSpace(page, cols, width, height);
     if (!spot) {
       this.showToast("当前控制页没有足够空位，请先清理或新建一页。", true);

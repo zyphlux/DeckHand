@@ -4,6 +4,8 @@
     canPlaceWidget,
     cloneProfile,
     columnsOf,
+    compactRepackPage,
+    defaultSizeForKind,
     findSpace,
     getKindMeta,
     newUuid,
@@ -13,9 +15,7 @@
     validateDeck,
   } from "$lib/deck/rules";
   import { appStore } from "$lib/state/app.svelte";
-  import BrandMark from "$lib/icons/BrandMark.svelte";
-  import Icon from "$lib/icons/Icon.svelte";
-  import PageTabs from "$lib/components/PageTabs.svelte";
+  import PanelHeader from "$lib/components/PanelHeader.svelte";
   import DeckGrid from "$lib/components/DeckGrid.svelte";
   import Inspector from "$lib/components/Inspector.svelte";
   import Palette from "$lib/components/Palette.svelte";
@@ -154,12 +154,10 @@
     if (!draft || !currentPage) return "未处于编辑模式";
     const res = updateWidget(draft, currentPage.Id, nextWidget);
     if (res.error || !res.profile) {
-      appStore.showToast(res.error ?? "模块位置无效", true);
-      return res.error ?? "模块位置无效";
+      return res.error ?? "控件位置无效";
     }
     draft = res.profile;
     selectedWidgetId = nextWidget.Id;
-    appStore.showToast("草稿已更新");
     return null;
   }
 
@@ -167,14 +165,14 @@
     if (!draft || !currentPage) return;
     const res = removeWidget(draft, currentPage.Id, widgetId);
     if (res.error || !res.profile) {
-      appStore.showToast(res.error ?? "无法移除模块", true);
+      appStore.showToast(res.error ?? "无法移除控件", true);
       return;
     }
     draft = res.profile;
     const updatedPage = draft.Pages.find((p) => p.Id === currentPage.Id);
     selectedWidgetId = updatedPage?.Widgets[0]?.Id ?? null;
     sheetOpen = false;
-    appStore.showToast("已移除模块");
+    appStore.showToast("已移除控件");
   }
 
   function buildDefaultWidget(
@@ -187,63 +185,59 @@
     const meta = getKindMeta(kind);
     const devices = appStore.devices;
     let target: string | null = null;
-    let title = meta.label;
+    const base: DeckWidget = {
+      Id: newUuid(),
+      Kind: kind,
+      Title: "",
+      X: x,
+      Y: y,
+      Width: width,
+      Height: height,
+      Target: null,
+      Text: kind === "note" ? "简短备忘" : null,
+      Accent: meta.accent,
+    };
 
     if (devices) {
       if (kind === "audio-device") {
         const dev =
           devices.Audio.Devices.find((d) => !d.IsDefault) ?? devices.Audio.Devices[0];
-        if (dev) {
-          target = dev.Id;
-          title = dev.Name;
-        }
-      } else if (kind === "display-brightness" || kind === "display-sdr") {
+        if (dev) target = dev.Id;
+      } else if (kind === "display-brightness" || kind === "display-sdr" || kind === "hdr") {
         const disp = devices.Displays[0];
-        if (disp) {
-          target = disp.Id;
-          title = kind === "display-sdr" ? `${disp.Name} SDR` : disp.Name;
-        }
+        if (disp) target = disp.Id;
+      } else if (kind === "app-volume") {
+        const app = devices.Apps?.[0];
+        if (app) target = app.Id;
       } else if (kind === "action") {
         const act = devices.Actions[0];
-        if (act) {
-          target = act.Id;
-          title = act.Name;
-        }
+        if (act) target = act.Id;
       } else if (kind === "scene") {
         const sc = devices.Scenes[0];
-        if (sc) {
-          target = sc.Id;
-          title = sc.Name;
-        }
+        if (sc) target = sc.Id;
       } else if (kind === "bluetooth") {
         const phone = devices.Bluetooth[0];
-        if (phone) {
-          target = phone.Id;
-          title = phone.Name;
-        }
+        if (phone) target = phone.Id;
       }
     }
 
-    return {
-      Id: newUuid(),
-      Kind: kind,
-      Title: title,
-      X: x,
-      Y: y,
-      Width: width,
-      Height: height,
-      Target: target,
-      Text: kind === "note" ? "新备注内容" : null,
-      Accent: meta.accent,
-    };
+    if (kind === "launch") {
+      target = "ms-settings:sound";
+    }
+    if (kind === "preset") {
+      base.Command = "audio.volume.set";
+      base.Value = 30;
+    }
+
+    base.Target = target;
+    return base;
   }
 
   function addWidgetOfKind(kind: string, dropCol?: number, dropRow?: number): void {
     if (!draft || !currentPage) return;
     const cols = columnsOf(draft, currentPage);
     const meta = getKindMeta(kind);
-    const width = Math.min(meta.defaultW, cols);
-    const height = meta.defaultH;
+    const { width, height } = defaultSizeForKind(kind, cols);
 
     let placement: { X: number; Y: number } | null = null;
     if (dropCol !== undefined && dropRow !== undefined) {
@@ -264,19 +258,40 @@
       placement = findSpace(currentPage, cols, width, height);
     }
     if (!placement) {
-      appStore.showToast("当前页没有足够空位，请缩小模块或新建一页。", true);
+      appStore.showToast("当前页没有足够空位，请缩小控件或新建一页。", true);
       return;
     }
 
     const widget = buildDefaultWidget(kind, placement.X, placement.Y, width, height);
     const res = updateWidget(draft, currentPage.Id, widget);
     if (res.error || !res.profile) {
-      appStore.showToast(res.error ?? "添加模块失败", true);
+      appStore.showToast(res.error ?? "添加控件失败", true);
       return;
     }
     draft = res.profile;
     selectedWidgetId = widget.Id;
     appStore.showToast(`已添加「${meta.label}」`);
+  }
+
+  function handleCompactRepack(): void {
+    if (!draft || !currentPage) return;
+    const cols = columnsOf(draft, currentPage);
+    const res = compactRepackPage(currentPage, cols);
+    if (res.error || !res.page) {
+      appStore.showToast(res.error ?? "无法紧凑排列", true);
+      return;
+    }
+    const next = cloneProfile(draft);
+    const idx = next.Pages.findIndex((p) => p.Id === currentPage.Id);
+    if (idx < 0) return;
+    next.Pages[idx] = res.page;
+    const err = validateDeck(next);
+    if (err) {
+      appStore.showToast(err, true);
+      return;
+    }
+    draft = next;
+    appStore.showToast("已一键紧凑排列，点击「保存」生效");
   }
 
   function handleAddPage(): void {
@@ -285,9 +300,9 @@
       draft.Pages.length > 0 ? Math.max(...draft.Pages.map((p) => p.Position)) + 1 : 0;
     const newPage: DeckPage = {
       Id: newUuid(),
-      Name: `新页面 ${draft.Pages.length + 1}`,
+      Name: `页面 ${draft.Pages.length + 1}`,
       Position: nextPos,
-      Columns: 3,
+      Columns: 4,
       Widgets: [],
     };
     const next: DeckProfile = {
@@ -308,7 +323,6 @@
   function handleApplyPageSettings(patch: {
     name: string;
     columns: number;
-    position: number;
     setAsHome: boolean;
   }): string | null {
     if (!draft || !currentPage) return "未处于编辑模式";
@@ -318,7 +332,6 @@
 
     targetPage.Name = patch.name;
     targetPage.Columns = patch.columns;
-    targetPage.Position = patch.position;
     if (patch.setAsHome) {
       next.HomePageId = targetPage.Id;
     }
@@ -327,8 +340,33 @@
     if (err) return err;
 
     draft = next;
-    appStore.showToast("页面设置已更新到草稿");
+    appStore.showToast("页面设置已更新");
     return null;
+  }
+
+  function handleReorderPage(pageId: string, delta: -1 | 1): void {
+    if (!draft) return;
+    const ordered = orderedPages(draft);
+    const idx = ordered.findIndex((p) => p.Id === pageId);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= ordered.length) return;
+
+    const next = cloneProfile(draft);
+    const orderedIds = ordered.map((p) => p.Id);
+    const [moved] = orderedIds.splice(idx, 1);
+    orderedIds.splice(targetIdx, 0, moved);
+
+    for (let i = 0; i < orderedIds.length; i++) {
+      const p = next.Pages.find((item) => item.Id === orderedIds[i]);
+      if (p) p.Position = i;
+    }
+
+    const err = validateDeck(next);
+    if (err) {
+      appStore.showToast(err, true);
+      return;
+    }
+    draft = next;
   }
 
   function handleDeletePage(): void {
@@ -350,7 +388,7 @@
     appStore.activePageId = remaining[0].Id;
     selectedWidgetId = remaining[0].Widgets[0]?.Id ?? null;
     pageSettingsOpen = false;
-    appStore.showToast("已移除该控制页");
+    appStore.showToast("已删除该页面");
   }
 </script>
 
@@ -358,130 +396,28 @@
   <title>{currentPage ? `DeckHand · ${currentPage.Name}` : "DeckHand"}</title>
 </svelte:head>
 
-<section class={["deck-shell", { "is-editing": editing }]} aria-label="控制面">
-  <header class="topbar">
-    <div class="topbar__left">
-      <BrandMark size={24} hideXs={true} />
-
-      {#if activeProfile && currentPage}
-        <PageTabs
-          {pages}
-          activePageId={currentPage.Id}
-          homePageId={activeProfile.HomePageId}
-          {editing}
-          onSelectPage={handleSelectPage}
-          onAddPage={handleAddPage}
-          onOpenPageSettings={() => (pageSettingsOpen = true)}
-        />
-      {/if}
-    </div>
-
-    <div class="topbar__right">
-      {#if !editing}
-        <div
-          class="host-pill"
-          title={appStore.connected ? `本地主机在线 · 更新于 ${appStore.observedText}` : (appStore.hostError ?? "连接主机中")}
-        >
-          <span
-            class={[
-              "status-dot",
-              {
-                "status-dot--danger": !appStore.connected && !appStore.loading,
-                "status-dot--warn": appStore.loading,
-              },
-            ]}
-            aria-hidden="true"
-          ></span>
-          <span class="host-pill__text">
-            {appStore.loading ? "连接中" : appStore.connected ? "已连接" : "主机离线"}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          class="btn btn--ghost btn--icon-sm"
-          title="编辑布局"
-          aria-label="编辑布局"
-          disabled={!appStore.deck}
-          onclick={enterEditMode}
-        >
-          <Icon name="edit" size="sm" />
-          <span class="label-hide-sm">编辑</span>
-        </button>
-
-        <a
-          href="/studio"
-          class="btn btn--ghost btn--icon-sm"
-          title="打开工作室"
-          aria-label="打开工作室"
-        >
-          <Icon name="studio" size="sm" />
-          <span class="label-hide-sm">工作室</span>
-        </a>
-
-        <a
-          href="/flyout"
-          class="btn btn--ghost btn--icon"
-          title="托盘快速控制"
-          aria-label="托盘快速控制"
-        >
-          <Icon name="flyout" />
-        </a>
-
-        <button
-          type="button"
-          class="btn btn--ghost btn--icon"
-          title={appStore.theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
-          aria-label="切换深浅主题"
-          onclick={() => appStore.toggleTheme()}
-        >
-          <Icon name={appStore.theme === "dark" ? "sun" : "moon"} />
-        </button>
-      {:else}
-        <button
-          type="button"
-          class="btn btn--ghost btn--icon edit-narrow-only"
-          title="模块属性"
-          aria-label="打开模块属性"
-          onclick={() => (sheetOpen = !sheetOpen)}
-        >
-          <Icon name="sliders" size="sm" />
-        </button>
-
-        <button type="button" class="btn btn--ghost edit-action-btn" onclick={cancelEditMode}>
-          取消
-        </button>
-
-        <button
-          type="button"
-          class="btn btn--primary edit-action-btn"
-          disabled={saving}
-          onclick={() => void saveEditMode()}
-        >
-          {saving ? "保存中…" : "保存布局"}
-        </button>
-      {/if}
-    </div>
-  </header>
+<section class={["deck-shell", { "is-editing": editing }]} aria-label="控制面板">
+  <PanelHeader
+    {pages}
+    activePageId={currentPage?.Id ?? ""}
+    homePageId={activeProfile?.HomePageId ?? ""}
+    {now}
+    {editing}
+    {saving}
+    onSelectPage={handleSelectPage}
+    onEnterEdit={enterEditMode}
+    onCancelEdit={cancelEditMode}
+    onSaveEdit={() => void saveEditMode()}
+    onCompactRepack={handleCompactRepack}
+    onAddPage={handleAddPage}
+    onOpenPageSettings={() => (pageSettingsOpen = true)}
+    onToggleInspector={() => (sheetOpen = !sheetOpen)}
+  />
 
   <div class="deck-workspace">
     <main class="deck-canvas-wrap">
-      {#if appStore.hostError}
-        <div class="advisory advisory--danger deck-banner" role="alert">
-          <Icon name="alert" size="sm" />
-          <span>{appStore.hostError}</span>
-          <button
-            type="button"
-            class="btn btn--ghost"
-            onclick={() => void appStore.refreshState()}
-          >
-            重新连接
-          </button>
-        </div>
-      {/if}
-
       {#if appStore.loading && !appStore.devices}
-        <div class="loading-box">正在连接 DeckHand 本地主机…</div>
+        <div class="loading-box">正在连接 DeckHand 主机…</div>
       {:else if currentPage && appStore.devices}
         <DeckGrid
           page={currentPage}
@@ -496,7 +432,8 @@
           {flipSeq}
           onSelectWidget={handleSelectWidget}
           onUpdateWidget={(w) => {
-            handleUpdateWidget(w);
+            const err = handleUpdateWidget(w);
+            if (err) appStore.showToast(err, true);
           }}
           onDropKind={(kind, col, row) => addWidgetOfKind(kind, col, row)}
           onReject={(msg) => appStore.showToast(msg, true)}
@@ -524,10 +461,13 @@
   {#if editing && pageSettingsOpen && currentPage && activeProfile}
     <PageSettingsModal
       page={currentPage}
+      {pages}
       defaultColumns={activeProfile.Columns}
-      isHome={currentPage.Id === activeProfile.HomePageId}
-      canDelete={activeProfile.Pages.length > 1}
+      homePageId={activeProfile.HomePageId}
       onApply={handleApplyPageSettings}
+      onAddPage={handleAddPage}
+      onReorderPage={handleReorderPage}
+      onSelectPage={(id) => handleSelectPage(id, null)}
       onDelete={handleDeletePage}
       onClose={() => (pageSettingsOpen = false)}
     />
@@ -542,55 +482,7 @@
     display: flex;
     flex-direction: column;
     background: var(--bg-canvas);
-  }
-
-  .deck-shell.is-editing {
-    border-top: 2px solid var(--ochre);
-  }
-
-  .topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-2);
-    width: 100%;
-    min-width: 0;
-    min-height: 52px;
-    padding: 6px var(--sp-3);
-    background: var(--bg-surface);
-    border-bottom: 1px solid var(--border-subtle);
-    flex-shrink: 0;
-  }
-
-  .topbar__left {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .topbar__right {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-    flex-shrink: 0;
-    min-width: 0;
-  }
-
-  .host-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0 8px;
-    height: 32px;
-    font-size: var(--type-caption);
-    color: var(--text-secondary);
-    white-space: nowrap;
-  }
-
-  .edit-narrow-only {
-    display: none;
+    overflow: hidden;
   }
 
   .deck-workspace {
@@ -605,74 +497,21 @@
     flex: 1;
     min-width: 0;
     overflow-y: auto;
-    padding: var(--sp-3);
-  }
-
-  .deck-banner {
-    max-width: 1360px;
-    margin: 0 auto var(--sp-3);
-    align-items: center;
+    overflow-x: hidden;
+    padding: 10px;
   }
 
   .loading-box {
-    max-width: 320px;
-    margin: 48px auto;
+    max-width: 280px;
+    margin: 40px auto;
     text-align: center;
-    color: var(--text-secondary);
-    font-size: var(--type-body);
+    color: var(--text-muted);
+    font-size: var(--type-caption);
   }
 
-  @media (max-width: 859px) {
-    .edit-narrow-only {
-      display: inline-flex;
-    }
-  }
-
-  @media (max-width: 540px) {
-    .topbar {
-      padding: 4px var(--sp-2);
-      min-height: 48px;
-      gap: 4px;
-    }
-
-    .topbar__left,
-    .topbar__right {
-      gap: 2px;
-    }
-
-    .host-pill {
-      padding: 0 2px;
-    }
-
-    .host-pill__text,
-    .label-hide-sm {
-      display: none;
-    }
-
-    .btn--icon-sm {
-      width: var(--touch-min);
-      min-width: var(--touch-min);
-      padding: 0;
-    }
-
-    .edit-action-btn {
-      padding: 0 9px;
-      font-size: 12px;
-    }
-
+  @media (max-width: 440px) {
     .deck-canvas-wrap {
-      padding: var(--sp-2);
-    }
-  }
-
-  @media (max-height: 360px) {
-    .topbar {
-      min-height: 44px;
-      padding: 2px var(--sp-2);
-    }
-
-    .deck-canvas-wrap {
-      padding: 6px var(--sp-2);
+      padding: 8px;
     }
   }
 </style>
