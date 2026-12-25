@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/deckhand-core", "crates/deckhand-win", "crates/deckhand-host"]
+members = ["crates/deckhand-core", "crates/deckhand-win", "crates/deckhand-host", "app/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
