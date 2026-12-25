@@ -623,7 +623,9 @@ version = "0.1.0"
 dependencies = [
  "deckhand-core",
  "deckhand-host",
+ "deckhand-win",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",

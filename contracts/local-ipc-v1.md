@@ -25,3 +25,15 @@ M2 增量：audio.input.set、audio.input.volume.set、audio.mute.set、audio.in
 On a fresh connection send one valid command with a new GUID, `Type: "state.subscribe"` and `Version: 1`. The host immediately returns a normal framed Reply with the subscription Id, Success true, Code "OK" and a complete State. Keep reading the same connection for further replies in this format. All other v1 requests remain one-shot.
 
 Device notifications and successful writes drive updates. Snapshots are coalesced to the latest state at most once per 100 ms. Sequence may skip values. Close the connection to unsubscribe. Up to eight streams are accepted (BUSY at capacity). The host drops disconnected clients and writes stalled for two seconds. Reconnect with a fresh Id for a new snapshot.
+
+## v1.2 additions
+
+The [quick panel contract, section 4](../docs/rust/02-quick-panel.md#4-protocol-additions-v12-additive) defines the exact fields and arguments. Keep Version 1 and the v1.1 subscription framing and 100 ms coalescing. Every successful write returns fresh State and schedules a push. Unused ResourceId and Value are absent or null.
+
+- `audio.app.volume.set` (0–100) and `audio.app.mute.set` (0/1) take the app Id from Apps. A process can own multiple active sessions.
+- `media.playpause`, `media.next`, `media.previous`, `system.lock` and `system.display.off` take no arguments.
+- `display.hdr.set` takes a display Id and 0/1. `system.awake.set` takes only 0/1 and lasts at most until host exit.
+- `power.mode.set` takes efficiency, balanced or performance in ResourceId.
+- `launch.run` takes an existing absolute path or http, https or ms-settings URL in ResourceId (up to 2048 UTF-16 units, no control characters). This local operation opens the target without additional arguments.
+
+Devices adds Apps (default []), Media and Power (default null), and KeepAwake (default false). Display items add HdrSupported. Color.Mode remains the current display mode.

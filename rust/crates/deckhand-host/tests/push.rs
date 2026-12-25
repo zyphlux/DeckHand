@@ -115,3 +115,20 @@ fn blocked_writer_releases_its_slot() {
     host.call(&Command::new("host.stop")).unwrap();
     host.wait().unwrap();
 }
+
+#[test]
+fn app_volume_push() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut host = start(temp.path());
+    let (mut pipe, id, first) = subscribe(&host);
+    let mut c = Command::new("audio.app.volume.set");
+    c.resource_id = Some(first.devices.apps[0].id.clone());
+    c.value = Some(42.);
+    let expected = host.call(&c).unwrap().state.unwrap();
+    assert_eq!(expected.devices.apps[0].volume, 42.);
+    let reply: Reply = frame::read(&mut pipe).unwrap();
+    assert_eq!(reply.id, id);
+    assert_eq!(reply.state, Some(expected));
+    host.call(&Command::new("host.stop")).unwrap();
+    host.wait().unwrap();
+}

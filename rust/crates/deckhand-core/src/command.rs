@@ -11,6 +11,10 @@ use uuid::Uuid;
 pub trait DeviceAdapter: Send {
     fn read(&mut self) -> Result<DeviceState>;
     fn execute(&mut self, c: &Command) -> Result<Option<f64>>;
+    /// Explicit opt-in to opening validated targets.
+    fn launch(&mut self, _target: &str) -> Result<()> {
+        Err(crate::Error::Invalid("不支持启动"))
+    }
     /// None means the adapter has no dedicated performance source.
     fn sample(&mut self) -> Option<Result<MetricsSnapshot>> {
         None
@@ -40,6 +44,40 @@ pub(crate) fn needs_target(t: &str) -> bool {
     )
 }
 
+/// Validate syntax without touching files during deck loading.
+pub fn launch_target(s: &str) -> bool {
+    if !named(s, 2048) || s.trim() != s || s.chars().any(char::is_control) || s.contains('"') {
+        return false;
+    }
+    if std::path::Path::new(s).is_absolute() {
+        let path = s.replace('/', "\\");
+        return !path.starts_with("\\\\?\\")
+            && !path.starts_with("\\\\.\\")
+            && !path.contains(['*', '?', '<', '>', '|'])
+            && !path.chars().skip(2).any(|c| c == ':');
+    }
+    let Some((scheme, rest)) = s.split_once(':') else {
+        return false;
+    };
+    if s.contains('\\') || s.chars().any(char::is_whitespace) {
+        return false;
+    }
+    match scheme.to_ascii_lowercase().as_str() {
+        "http" | "https" => {
+            rest.strip_prefix("//").is_some_and(|r| !r.starts_with('/'))
+                && url::Url::parse(s).is_ok_and(|u| u.has_host())
+        }
+        "ms-settings" => !rest.starts_with('/') && url::Url::parse(s).is_ok(),
+        _ => false,
+    }
+}
+
+/// Recheck file existence at the point of use, including direct adapter calls.
+pub fn runnable(s: &str) -> bool {
+    let path = std::path::Path::new(s);
+    launch_target(s) && (!path.is_absolute() || path.exists())
+}
+
 /// Check v1 arguments and the command allow-list before dispatch or transport.
 pub fn validate(c: &Command) -> std::result::Result<(), (&'static str, &'static str)> {
     let t = c.r#type.as_str();
@@ -50,6 +88,38 @@ pub fn validate(c: &Command) -> std::result::Result<(), (&'static str, &'static 
     if !valid_id(&c.id) {
         return invalid("命令 ID 无效");
     }
+    let id = c.resource_id.as_deref();
+    let no_args = id.is_none() && c.value.is_none();
+    let flag = matches!(c.value, Some(0.0 | 1.0));
+    let valid = match t {
+        "launch.run" => {
+            return if c.value.is_none() && id.is_some_and(runnable) {
+                Ok(())
+            } else {
+                invalid("启动目标无效")
+            };
+        }
+        "media.playpause" | "media.next" | "media.previous" | "system.lock"
+        | "system.display.off" => no_args,
+        "system.awake.set" => id.is_none() && flag,
+        "audio.app.volume.set" => {
+            id.is_some_and(|s| named(s, 2048)) && c.value.is_some_and(|v| (0.0..=100.).contains(&v))
+        }
+        "audio.app.mute.set" | "display.hdr.set" => id.is_some_and(|s| named(s, 2048)) && flag,
+        "power.mode.set" => {
+            matches!(id, Some("efficiency" | "balanced" | "performance")) && c.value.is_none()
+        }
+        _ => return validate_legacy(c),
+    };
+    if valid {
+        Ok(())
+    } else {
+        invalid("命令参数无效")
+    }
+}
+fn validate_legacy(c: &Command) -> std::result::Result<(), (&'static str, &'static str)> {
+    let t = c.r#type.as_str();
+    let invalid = |msg| Err(("INVALID_ARGUMENT", msg));
     if numeric(t) && !c.value.is_some_and(|v| (0.0..=100.).contains(&v)) {
         return invalid("数值必须为 0–100");
     }
@@ -242,7 +312,13 @@ impl<A: DeviceAdapter> CommandService<A> {
             return Ok(reply);
         }
         let write = !matches!(c.r#type.as_str(), "state.get" | "state.subscribe");
-        if write {
+        if c.r#type == "launch.run" {
+            s.adapter.launch(
+                c.resource_id
+                    .as_deref()
+                    .ok_or(crate::Error::Invalid("启动目标无效"))?,
+            )?
+        } else if write {
             reply.value = s.adapter.execute(c)?
         }
         // An observation failure cannot tell us whether a write took effect.

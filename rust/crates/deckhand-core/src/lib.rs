@@ -5,6 +5,7 @@ pub mod frame;
 pub mod model;
 pub mod settings;
 pub mod sim;
+pub mod ui_settings;
 pub mod workflow;
 
 /// Errors from adapters, persistence, validation and framing.

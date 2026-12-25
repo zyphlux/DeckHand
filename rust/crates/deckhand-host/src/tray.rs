@@ -1,4 +1,5 @@
 use crate::{push::Hub, runtime::log, wide};
+use deckhand_core::ui_settings::{UiSettings, effective_language};
 use std::{
     env, io,
     os::windows::io::{AsRawHandle, OwnedHandle},
@@ -17,8 +18,11 @@ use windows_sys::Win32::{
 };
 
 const CLICK: u32 = WM_APP + 1;
-const DISPLAY: u32 = WM_APP + 2;
+const DEVICES_CHANGED: u32 = WM_APP + 2;
 const RECREATE: u32 = WM_APP + 3;
+// Explorer delivers the tray callback as a sent message, which bypasses the
+// queue. The window proc re-posts it here so the loop can act on it.
+const CLICK_QUEUED: u32 = WM_APP + 4;
 
 #[derive(Debug, PartialEq)]
 enum Action {
@@ -55,17 +59,48 @@ fn launch(dir: &Path, window: &str) {
         let _ = log(dir, "找不到 deckhand-app.exe");
     }
 }
-fn menu(hwnd: HWND) -> Option<Action> {
+struct Labels {
+    panel: &'static str,
+    studio: &'static str,
+    quit: &'static str,
+    tip: &'static str,
+}
+
+fn labels(dir: &Path, system: &str) -> Labels {
+    match effective_language(&UiSettings::load(dir), system) {
+        "zh-CN" => Labels {
+            panel: "打开控制面",
+            studio: "打开工作室",
+            quit: "退出应用与后台",
+            tip: "DeckHand 快捷面板",
+        },
+        _ => Labels {
+            panel: "Open control panel",
+            studio: "Open studio",
+            quit: "Quit DeckHand",
+            tip: "DeckHand Quick Panel",
+        },
+    }
+}
+
+fn refresh_tip(icon: &mut NOTIFYICONDATAW, dir: &Path) -> Labels {
+    let labels = labels(dir, &deckhand_win::user_ui_language());
+    let tip = wide(labels.tip);
+    icon.szTip[..tip.len()].copy_from_slice(&tip);
+    labels
+}
+
+fn menu(hwnd: HWND, labels: Labels) -> Option<Action> {
     unsafe {
         let menu = CreatePopupMenu();
         if menu.is_null() {
             return None;
         }
         for (id, label) in [
-            (1, "打开控制面"),
-            (2, "打开工作室"),
+            (1, labels.panel),
+            (2, labels.studio),
             (0, ""),
-            (3, "退出应用与后台"),
+            (3, labels.quit),
         ] {
             AppendMenuW(
                 menu,
@@ -97,11 +132,20 @@ fn menu(hwnd: HWND) -> Option<Action> {
 thread_local! {static TASKBAR:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};}
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
+        if msg == CLICK {
+            PostMessageW(hwnd, CLICK_QUEUED, w, l);
+            return 0;
+        }
+        // AC/DC transitions need a refresh even when the overlay stays the same.
+        if msg == WM_POWERBROADCAST && w == PBT_APMPOWERSTATUSCHANGE as usize {
+            PostMessageW(hwnd, DEVICES_CHANGED, 0, 0);
+            return 1;
+        }
         if msg == WM_DISPLAYCHANGE || (msg != 0 && TASKBAR.get() == msg) {
             PostMessageW(
                 hwnd,
                 if msg == WM_DISPLAYCHANGE {
-                    DISPLAY
+                    DEVICES_CHANGED
                 } else {
                     RECREATE
                 },
@@ -177,9 +221,8 @@ pub fn run(
             uCallbackMessage: CLICK,
             ..Default::default()
         };
-        let tip = wide("DeckHand");
-        icon.szTip[..tip.len()].copy_from_slice(&tip);
         if enabled {
+            refresh_tip(&mut icon, dir);
             // Single-image ICO: skip ICONDIR and its one directory entry.
             let data = &include_bytes!("deckhand.ico")[22..];
             icon.hIcon = CreateIconFromResourceEx(
@@ -200,15 +243,18 @@ pub fn run(
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 match msg.message {
-                    DISPLAY => hub.changed(),
+                    DEVICES_CHANGED => hub.changed(),
                     RECREATE if enabled => {
+                        refresh_tip(&mut icon, dir);
                         Shell_NotifyIconW(NIM_ADD, &icon);
                     }
-                    CLICK if enabled && msg.hwnd == hwnd => {
+                    CLICK | CLICK_QUEUED if enabled && msg.hwnd == hwnd => {
                         let choice = match msg.lParam as u32 {
                             WM_LBUTTONUP => Some(Action::Open("flyout")),
                             WM_RBUTTONUP if WaitForSingleObject(handle, 0) == WAIT_TIMEOUT => {
-                                menu(receiver)
+                                let labels = refresh_tip(&mut icon, dir);
+                                Shell_NotifyIconW(NIM_MODIFY, &icon);
+                                menu(receiver, labels)
                             }
                             _ => None,
                         };
@@ -242,6 +288,37 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn menu_reloads_language_and_tooltip() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let zh = labels(dir, "zh-HK");
+        assert_eq!(
+            (zh.panel, zh.studio, zh.quit, zh.tip),
+            (
+                "打开控制面",
+                "打开工作室",
+                "退出应用与后台",
+                "DeckHand 快捷面板"
+            )
+        );
+        UiSettings {
+            language: Some("en".into()),
+            ..Default::default()
+        }
+        .save(dir)
+        .unwrap();
+        let en = labels(dir, "zh-HK");
+        assert_eq!(
+            (en.panel, en.studio, en.quit, en.tip),
+            (
+                "Open control panel",
+                "Open studio",
+                "Quit DeckHand",
+                "DeckHand Quick Panel"
+            )
+        );
+    }
     #[test]
     fn menu_actions() {
         assert_eq!(action(0), None);

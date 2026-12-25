@@ -59,6 +59,10 @@ fn wide(s: &[u16]) -> String {
     String::from_utf16_lossy(s.split(|&c| c == 0).next().unwrap_or_default())
 }
 
+pub fn set_hdr(id: &str, enabled: bool) -> Result<()> {
+    let id = id.to_owned();
+    bounded(TIMEOUT, move |deadline| color::hdr(&id, enabled, deadline))
+}
 pub fn read() -> Result<Vec<DisplayItem>> {
     bounded(TIMEOUT, |deadline| hardware::scan(None, deadline))
 }

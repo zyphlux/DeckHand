@@ -139,6 +139,7 @@ pub(super) fn scan(request: Option<(&str, f64)>, deadline: Instant) -> Result<Ve
                 ..Default::default()
             });
         let base = DisplayItem {
+            hdr_supported: color.hdr_supported.unwrap_or(false),
             id: color.device_path.clone().unwrap_or_else(|| device.clone()),
             name: color
                 .friendly_name

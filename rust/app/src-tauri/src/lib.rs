@@ -6,6 +6,7 @@ mod windows;
 use deckhand_core::{
     deck::DeckStore,
     model::{Command, DeckProfile, MetricsSnapshot, Reply},
+    ui_settings::{UiSettings, effective_language},
 };
 use std::{
     env,
@@ -52,7 +53,22 @@ async fn with_deck<T: Send + 'static>(
 
 #[tauri::command]
 async fn deck_load(deck: State<'_, Deck>) -> Result<DeckProfile, String> {
-    with_deck(&deck, |store| Ok(store.load())).await
+    load_profile(&deck).await
+}
+
+async fn load_profile(deck: &Deck) -> Result<DeckProfile, String> {
+    let (profile, saved) =
+        with_deck(deck, |store| Ok((store.load(), store.has_saved_file()))).await?;
+    if !saved
+        && let Ok(Reply {
+            success: true,
+            state: Some(state),
+            ..
+        }) = host_call(Command::new("state.get")).await
+    {
+        return Ok(deckhand_core::deck::create_from_devices(&state.devices));
+    }
+    Ok(profile)
 }
 
 #[tauri::command]
@@ -67,6 +83,53 @@ async fn save(deck: &Deck, profile: DeckProfile) -> Result<(), String> {
         store.save(&profile).map_err(|e| e.to_string())
     })
     .await
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct UiSettingsView {
+    #[serde(flatten)]
+    settings: UiSettings,
+    effective_language: &'static str,
+}
+
+impl From<UiSettings> for UiSettingsView {
+    fn from(settings: UiSettings) -> Self {
+        Self {
+            effective_language: effective_language(&settings, &deckhand_win::user_ui_language()),
+            settings,
+        }
+    }
+}
+
+#[tauri::command]
+async fn ui_settings_load() -> UiSettingsView {
+    tauri::async_runtime::spawn_blocking(|| {
+        data_dir()
+            .map(|dir| UiSettings::load(&dir))
+            .unwrap_or_default()
+            .into()
+    })
+    .await
+    .unwrap_or_else(|_| UiSettings::default().into())
+}
+
+#[tauri::command]
+async fn ui_settings_save(app: tauri::AppHandle, settings: UiSettings) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // Keep broadcasts in commit order when multiple windows save concurrently.
+        static WRITER: Mutex<()> = Mutex::new(());
+        let _guard = WRITER.lock().map_err(|_| "界面设置不可用")?;
+        let dir = data_dir().map_err(|e| e.to_string())?;
+        settings.save(&dir).map_err(|e| {
+            eprintln!("Failed to save UI settings: {e}");
+            "无法保存界面设置"
+        })?;
+        app.emit("deckhand://ui-settings", UiSettingsView::from(settings))
+            .map_err(|_| "已保存界面设置，但未能通知其他窗口".to_owned())
+    })
+    .await
+    .map_err(|_| "无法访问界面设置")?
 }
 
 pub fn run() {
@@ -109,6 +172,8 @@ pub fn run() {
             metrics,
             deck_load,
             deck_save,
+            ui_settings_load,
+            ui_settings_save,
             open_window
         ])
         .run(context)
