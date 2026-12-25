@@ -10,7 +10,7 @@ fn default_and_generated_decks() {
     validate(&p).unwrap();
     assert_eq!(
         p.pages.iter().map(|p| p.position).collect::<Vec<_>>(),
-        [0, 1]
+        [0, 1, 2]
     );
     let restored: DeckProfile = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
     validate(&restored).unwrap();

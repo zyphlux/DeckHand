@@ -321,3 +321,24 @@ fn auto_accent_is_valid_and_default_for_new_decks() {
     w.accent = "pink".into();
     assert!(deckhand_core::deck::validate(&p).is_err());
 }
+
+#[test]
+fn flyout_page_is_optional_and_must_exist() {
+    let mut p = deckhand_core::deck::create_default();
+    let tray = p
+        .flyout_page_id
+        .clone()
+        .expect("default deck has a tray page");
+    assert!(
+        p.pages
+            .iter()
+            .any(|pg| pg.id == tray && pg.widgets.len() == 4)
+    );
+    deckhand_core::deck::validate(&p).unwrap();
+    p.flyout_page_id = None;
+    deckhand_core::deck::validate(&p).unwrap();
+    // Absent field: not serialized, so legacy files round-trip unchanged.
+    assert!(!serde_json::to_string(&p).unwrap().contains("FlyoutPageId"));
+    p.flyout_page_id = Some(uuid::Uuid::new_v4().to_string());
+    assert!(deckhand_core::deck::validate(&p).is_err());
+}
