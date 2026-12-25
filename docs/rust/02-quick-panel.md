@@ -102,3 +102,25 @@ Additions to `DeviceState` (all optional / default empty):
 - `DisplayItem` gets an optional `HdrSupported: bool`. The current HDR state stays in the existing colour field.
 
 Error texts are Chinese and follow the existing style, e.g. "找不到该应用的音频会话", "当前没有可控制的媒体", "无法切换电源模式", "启动目标无效".
+
+## 5. Languages: 中文 and English
+
+The app is bilingual. The UI language is `zh-CN` or `en`.
+
+- **The preference** lives in a new file `%LocalAppData%\DeckHand\ui-settings.json`:
+
+  ```json
+  { "Version": 1, "Language": "zh-CN", "Theme": "dark" }
+  ```
+
+  - `Language` is `"zh-CN"`, `"en"` or `null`. `null` means follow Windows: English unless the user's UI language starts with `zh`.
+  - `Theme` is `"dark"`, `"light"` or `null`.
+  - A missing or broken file means defaults; the app never fails on it.
+- **Tauri commands** (src-tauri): `ui_settings_load() -> UiSettings` and `ui_settings_save(settings)`. Both validate (known values only) and write atomically. When saved, the app emits `deckhand://ui-settings` to all windows so open windows switch language live.
+- **Frontend:** `src/lib/i18n/` with `zh-CN.ts` (source of truth) and `en.ts`, typed so a missing key is a type error, plus a tiny `t(key, params?)` helper backed by a `$state` locale. Every user-facing string in components goes through `t()`.
+  - Default deck page names (快捷/主页/设备/混音) are stored data and are not translated after creation.
+  - Automatic widget labels (kind names) are translated.
+  - **Host error texts arrive in Chinese** (the protocol stays unchanged for C# parity). The UI maps them to English by reply `Code` plus a lookup table of the known Chinese messages, falling back to the original text.
+- **Host tray:** reads `ui-settings.json` (same rule for `null`) each time the menu opens, so the menu is 打开控制面 / 打开工作室 / 退出应用与后台, or *Open control panel* / *Open studio* / *Quit DeckHand*.
+- **Switcher:** in the ⋯ overflow menu: 语言 / Language → 中文 · English. In `?mock` browser runs, the preference is kept in localStorage.
+- **Installer:** already Chinese + English.
