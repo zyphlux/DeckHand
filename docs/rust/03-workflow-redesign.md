@@ -1,6 +1,6 @@
 # Interaction workflow review and redesign
 
-Status: proposal. Branch `rr/workflow`, cut from `rust-rewrite`. Reviewers: Claude, Codex and AGY (Gemini), working independently from the same brief. Each read the code paths, not only the spec. No code was changed and no devices were touched.
+Status: accepted 2026-12-26 (all three recommendations in §5). Wave 1 started. Branch `rr/workflow`, cut from `rust-rewrite`. Reviewers: Claude, Codex and AGY (Gemini), working independently from the same brief. Each read the code paths, not only the spec. No code was changed and no devices were touched.
 
 ## 1. What the app is for
 
@@ -134,8 +134,8 @@ This follows the orchestration model in `00-plan.md`. Each wave is a set of `rr/
 
 Data compatibility: nothing in this plan changes `deck.json` or the workflow file shapes. The scene-failure `State` and `Value` are additive reply fields.
 
-## 5. Decisions needed from the user
+## 5. Decisions (accepted 2026-12-26)
 
-1. **Autosave + undo (§3.1) vs keeping the draft with guards.** Recommended: autosave + undo.
-2. **Mute steps default off when capturing a scene.** Recommended: off, following the product doc's meeting example.
-3. **Undo toast replaces the two-click confirm for destructive operations.** Recommended: yes. Spec §8.3 would be amended.
+1. **Autosave + undo (§3.1) vs keeping the draft with guards.** Accepted: autosave + undo.
+2. **Mute steps default off when capturing a scene.** Accepted: off.
+3. **Undo toast replaces the two-click confirm for destructive operations.** Accepted. This supersedes the inline-confirm rule in `02-quick-panel.md` §8.3.
