@@ -25,6 +25,20 @@ export const zhCN = {
     pinToDeck: "固定到控制面",
     pinNamedToDeck: "将 {name} 固定到控制面",
     deleteNamed: "删除 {name}",
+    confirmDelete: "确认删除？",
+    confirmRemove: "确认移除？",
+    clear: "清除",
+  },
+
+  nav: {
+    aria: "主导航",
+    control: "控制",
+    devices: "设备",
+    automate: "自动化",
+    settings: "设置",
+    switchToLight: "浅色主题",
+    switchToDark: "深色主题",
+    themeTooltip: "切换深浅主题",
   },
 
   header: {
@@ -53,6 +67,37 @@ export const zhCN = {
     openInspector: "打开控件属性",
     newPage: "新建页面",
     pageSettingsOrder: "页面设置与排序",
+    discardConfirm: "确认放弃？",
+    discardHint: "有未保存修改，再按一次 Esc 或点击按钮放弃",
+    saveChangesFirst: "请先完成或取消当前布局编辑",
+  },
+
+  contextMenu: {
+    aria: "控件菜单",
+    edit: "编辑…",
+    color: "换颜色",
+    changeTarget: "更换目标",
+    moveToPage: "移到页面",
+    remove: "删除",
+    confirmRemove: "确认删除？",
+    noTargets: "暂无可用目标",
+    movedToPage: "已移到「{page}」",
+    noSpaceTargetPage: "「{page}」没有足够空位",
+    targetUpdated: "已更换目标",
+    colorUpdated: "已更新颜色",
+  },
+
+  pageMenu: {
+    aria: "页面菜单",
+    rename: "重命名",
+    renamePlaceholder: "输入页面名称",
+    columns: "列数",
+    moveLeft: "左移",
+    moveRight: "右移",
+    setAsHome: "设为启动主页",
+    useAsFlyout: "用作托盘面板",
+    delete: "删除页面",
+    confirmDelete: "确认删除？",
   },
 
   about: {
@@ -118,6 +163,8 @@ export const zhCN = {
     aria: "控件库",
     tabsAria: "控件分类",
     itemTitle: "点击添加，或拖到网格空位",
+    collapse: "收起控件库",
+    expand: "展开控件库",
     groups: {
       audio: "音频",
       display: "显示",
@@ -358,6 +405,67 @@ export const zhCN = {
   flyout: {
     defaultPageName: "托盘",
     customizeHint: "自定义托盘面板",
+    openDeckHand: "打开 DeckHand",
+  },
+
+  devices: {
+    title: "设备",
+    sectionsAria: "设备分区",
+    sections: {
+      audio: "音频",
+      displays: "显示",
+      bluetooth: "蓝牙",
+      performance: "性能",
+    },
+    audio: {
+      appVolumesTitle: "应用音量",
+      appVolumesEmpty: "当前没有正在发声的应用会话。",
+      pinMixer: "固定应用混音器",
+      commsLinkDesc: "自动同步 Windows 默认通信设备，使语音软件随默认设备一起切换。",
+      openCommsSettings: "在设置中管理",
+    },
+    displays: {
+      hdrToggle: "HDR 模式",
+      hdrOn: "已开启",
+      hdrOff: "已关闭",
+      hdrSwitched: "已切换 HDR 模式",
+      pinHdr: "固定 HDR 开关",
+    },
+  },
+
+  automate: {
+    title: "自动化",
+    searchPlaceholder: "筛选场景或快捷操作…",
+    searchAria: "筛选场景或快捷操作",
+    noMatches: "没有匹配的场景或快捷操作。",
+    editAction: "编辑快捷操作",
+    updateAction: "更新操作",
+    actionUpdated: "已更新快捷操作「{name}」",
+    editScene: "编辑场景",
+    updateScene: "更新场景",
+    sceneUpdated: "已更新场景「{name}」",
+    recaptureCurrent: "同时重新采集当前音频与亮度",
+    keepExistingSteps: "仅修改名称与关联的快捷操作",
+  },
+
+  settings: {
+    title: "设置",
+    appearanceTitle: "语言与外观",
+    languageLabel: "界面语言",
+    languageDesc: "即时切换所有窗口的显示语言。",
+    themeLabel: "主题外观",
+    themeDesc: "在深色控制台与浅色纸面主题间切换。",
+    trayTitle: "托盘快捷面板",
+    trayDesc: "选择点击系统托盘图标时弹出的控制页。",
+    trayPageLabel: "托盘显示页面",
+    trayBuiltIn: "内置默认面板",
+    trayEditBtn: "编辑托盘面板",
+    trayUpdated: "已更新托盘面板页面",
+    commsTitle: "通信设备跟随",
+    aboutTitle: "关于 DeckHand",
+    version: "应用版本",
+    systemMemory: "系统内存",
+    reconnect: "重新连接",
   },
 
   controls: {
@@ -617,6 +725,7 @@ export const zhCN = {
     operationFailed: "操作失败",
     metricsUnavailable: "采样不可用",
     saveUiSettingsFailed: "无法保存界面设置",
+    appSessionNotFound: "找不到该应用的音频会话",
   },
 } as const;
 

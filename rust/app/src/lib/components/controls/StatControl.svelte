@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { DeckProfile, DeckWidget, MetricsSnapshot } from "$lib/api/types";
   import { accentOf, type StackedPlacement } from "$lib/deck/rules";
-  import { formatDateShort, formatTimeShort, t } from "$lib/i18n/index.svelte";
+  import { formatDateShort, formatTimeShort, isSystemWidgetTitle, t } from "$lib/i18n/index.svelte";
   import ControlFrame from "./ControlFrame.svelte";
 
   interface Props {
@@ -14,6 +14,8 @@
     editing: boolean;
     selected: boolean;
     onSelect?: (id: string, viaKeyboard: boolean) => void;
+    onOpenInspector?: (id: string) => void;
+    onContextMenu?: (widget: DeckWidget, x: number, y: number) => void;
     onStartMove?: (widget: DeckWidget, e: PointerEvent) => void;
     onStartResize?: (widget: DeckWidget, e: PointerEvent) => void;
   }
@@ -28,6 +30,8 @@
     editing,
     selected,
     onSelect,
+    onOpenInspector,
+    onContextMenu,
     onStartMove,
     onStartResize,
   }: Props = $props();
@@ -63,10 +67,12 @@
   {editing}
   {selected}
   ariaLabel={
-    widget.Title.trim() ||
+    (!isSystemWidgetTitle(widget.Title) && widget.Title.trim()) ||
     (widget.Kind === "clock" ? t("kinds.clock.label") : t("kinds.performance.label"))
   }
   {onSelect}
+  {onOpenInspector}
+  {onContextMenu}
   {onStartMove}
   {onStartResize}
 >

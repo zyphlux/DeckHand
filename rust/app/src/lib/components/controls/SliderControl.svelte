@@ -19,6 +19,8 @@
     editing: boolean;
     selected: boolean;
     onSelect?: (id: string, viaKeyboard: boolean) => void;
+    onOpenInspector?: (id: string) => void;
+    onContextMenu?: (widget: DeckWidget, x: number, y: number) => void;
     onStartMove?: (widget: DeckWidget, e: PointerEvent) => void;
     onStartResize?: (widget: DeckWidget, e: PointerEvent) => void;
   }
@@ -31,6 +33,8 @@
     editing,
     selected,
     onSelect,
+    onOpenInspector,
+    onContextMenu,
     onStartMove,
     onStartResize,
   }: Props = $props();
@@ -174,7 +178,7 @@
       muteable: true,
       unavailable: !app ? t("controls.slider.noAudioSession") : null,
       write: (next: number) => {
-        if (!app) throw new Error(hostError(null, "找不到该应用的音频会话"));
+        if (!app) throw new Error(t("errors.appSessionNotFound"));
         return appStore.writeNumeric("audio.app.volume.set", app.Id, next);
       },
       toggleMute: async () => {
@@ -371,6 +375,8 @@
   tooltip={model.unavailable ? `${model.label} · ${model.unavailable}` : model.label}
   ariaLabel={model.label}
   {onSelect}
+  {onOpenInspector}
+  {onContextMenu}
   {onStartMove}
   {onStartResize}
 >

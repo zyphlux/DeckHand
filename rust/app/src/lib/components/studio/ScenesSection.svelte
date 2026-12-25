@@ -1,20 +1,32 @@
 <script lang="ts">
-  import type { DeviceState, SavedScene } from "$lib/api/types";
+  import type { DeviceState, SavedScene, SceneStep } from "$lib/api/types";
   import { buildSceneFromState } from "$lib/deck/rules";
   import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
+  import { createInlineConfirm } from "$lib/ui/confirm.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
     devices: DeviceState;
+    filter?: string;
   }
 
-  let { devices }: Props = $props();
+  let { devices, filter = "" }: Props = $props();
 
+  let editingScene = $state<SavedScene | null>(null);
   let sceneName = $state("");
   let selectedActionIds = $state<string[]>([]);
+  let recaptureCurrent = $state(false);
   let busy = $state(false);
   let formError = $state("");
+
+  const deleteConfirm = createInlineConfirm();
+
+  const filteredScenes = $derived.by(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return devices.Scenes;
+    return devices.Scenes.filter((sc) => sc.Name.toLowerCase().includes(q));
+  });
 
   function toggleAction(id: string): void {
     if (selectedActionIds.includes(id)) {
@@ -22,6 +34,24 @@
     } else {
       selectedActionIds = [...selectedActionIds, id];
     }
+  }
+
+  function startEdit(sc: SavedScene): void {
+    editingScene = sc;
+    sceneName = sc.Name;
+    selectedActionIds = sc.Steps.filter((st) => st.Type === "action.run" && st.ResourceId)
+      .map((st) => st.ResourceId!)
+      .filter((id) => devices.Actions.some((a) => a.Id === id));
+    recaptureCurrent = false;
+    formError = "";
+  }
+
+  function cancelEdit(): void {
+    editingScene = null;
+    sceneName = "";
+    selectedActionIds = [];
+    recaptureCurrent = false;
+    formError = "";
   }
 
   async function runScene(sc: SavedScene): Promise<void> {
@@ -46,6 +76,9 @@
     busy = true;
     try {
       await appStore.sendCommand("scene.delete", sc.Id);
+      if (editingScene?.Id === sc.Id) {
+        cancelEdit();
+      }
       appStore.showToast(t("studio.scenes.deletedToast", { name: sc.Name }));
     } catch (err) {
       appStore.showToast(
@@ -57,7 +90,7 @@
     }
   }
 
-  async function saveCurrentAsScene(e: Event): Promise<void> {
+  async function saveScene(e: Event): Promise<void> {
     e.preventDefault();
     formError = "";
     const trimmed = sceneName.trim();
@@ -68,11 +101,35 @@
     busy = true;
     try {
       const extra = devices.Actions.filter((a) => selectedActionIds.includes(a.Id));
-      const scene = buildSceneFromState(trimmed, devices, extra);
+      let scene: SavedScene;
+      const isUpdate = editingScene !== null;
+
+      if (editingScene && !recaptureCurrent) {
+        const deviceSteps: SceneStep[] = editingScene.Steps.filter(
+          (st) => st.Type !== "action.run"
+        );
+        const actionSteps: SceneStep[] = extra.map((act) => ({
+          Type: "action.run",
+          ResourceId: act.Id,
+          Value: null,
+        }));
+        scene = {
+          Id: editingScene.Id,
+          Name: trimmed,
+          Steps: [...deviceSteps, ...actionSteps],
+        };
+      } else {
+        const built = buildSceneFromState(trimmed, devices, extra);
+        scene = editingScene ? { ...built, Id: editingScene.Id } : built;
+      }
+
       await appStore.sendCommand("scene.save", null, null, { scene });
-      sceneName = "";
-      selectedActionIds = [];
-      appStore.showToast(t("studio.scenes.savedToast", { name: scene.Name }));
+      cancelEdit();
+      appStore.showToast(
+        isUpdate
+          ? t("automate.sceneUpdated", { name: scene.Name })
+          : t("studio.scenes.savedToast", { name: scene.Name })
+      );
     } catch (err) {
       formError =
         err instanceof Error ? hostError(null, err.message) : t("studio.scenes.saveFailed");
@@ -89,10 +146,10 @@
         <span class="panel__icon">
           <Icon name="scene" />
         </span>
-        <h2 class="panel__title">{t("studio.scenes.title")}</h2>
+        <h3 class="panel__title">{t("studio.scenes.title")}</h3>
       </div>
       <span class="tag tag--violet">
-        {t("studio.scenes.count", { count: devices.Scenes.length })}
+        {t("studio.scenes.count", { count: filteredScenes.length })}
       </span>
     </div>
 
@@ -105,10 +162,12 @@
 
     {#if devices.Scenes.length === 0}
       <p class="panel__prose">{t("studio.scenes.empty")}</p>
+    {:else if filteredScenes.length === 0}
+      <p class="panel__prose">{t("automate.noMatches")}</p>
     {:else}
       <div class="item-list">
-        {#each devices.Scenes as sc (sc.Id)}
-          <div class="item-card">
+        {#each filteredScenes as sc (sc.Id)}
+          <div class={["item-card", { "is-editing": editingScene?.Id === sc.Id }]}>
             <div class="item-card__head">
               <span class="item-card__title">{sc.Name}</span>
               <span class="tag tag--violet">
@@ -129,6 +188,16 @@
               <button
                 type="button"
                 class="btn btn--ghost btn--icon"
+                title={t("common.edit")}
+                aria-label={`${t("common.edit")} ${sc.Name}`}
+                disabled={busy}
+                onclick={() => startEdit(sc)}
+              >
+                <Icon name="edit" size="sm" />
+              </button>
+              <button
+                type="button"
+                class="btn btn--ghost btn--icon"
                 title={t("common.pinToDeck")}
                 aria-label={t("common.pinNamedToDeck", { name: sc.Name })}
                 onclick={() => void appStore.pinToDeck("scene", sc.Id, sc.Name)}
@@ -137,13 +206,21 @@
               </button>
               <button
                 type="button"
-                class="btn btn--ghost btn--icon"
+                class={[
+                  "btn",
+                  deleteConfirm.isArmed(sc.Id) ? "btn--danger" : "btn--ghost btn--icon",
+                ]}
                 title={t("studio.scenes.deleteTitle")}
                 aria-label={t("common.deleteNamed", { name: sc.Name })}
                 disabled={busy}
-                onclick={() => void deleteScene(sc)}
+                onclick={() => {
+                  deleteConfirm.trigger(sc.Id, () => void deleteScene(sc));
+                }}
               >
                 <Icon name="trash" size="sm" />
+                {#if deleteConfirm.isArmed(sc.Id)}
+                  <span>{t("common.confirmDelete")}</span>
+                {/if}
               </button>
             </div>
           </div>
@@ -156,9 +233,11 @@
     <div class="panel__head">
       <div class="panel__title-group">
         <span class="panel__icon">
-          <Icon name="plus" />
+          <Icon name={editingScene ? "edit" : "plus"} />
         </span>
-        <h2 class="panel__title">{t("studio.scenes.saveCurrentTitle")}</h2>
+        <h3 class="panel__title">
+          {editingScene ? t("automate.editScene") : t("studio.scenes.saveCurrentTitle")}
+        </h3>
       </div>
     </div>
 
@@ -166,7 +245,7 @@
       {t("studio.scenes.saveCurrentDesc")}
     </p>
 
-    <form class="scene-form" onsubmit={saveCurrentAsScene}>
+    <form class="scene-form" onsubmit={saveScene}>
       <label class="field">
         <span class="field__label">{t("studio.scenes.name")}</span>
         <input
@@ -176,6 +255,13 @@
           bind:value={sceneName}
         />
       </label>
+
+      {#if editingScene}
+        <label class="check-row">
+          <input type="checkbox" bind:checked={recaptureCurrent} />
+          <span>{t("automate.recaptureCurrent")}</span>
+        </label>
+      {/if}
 
       {#if devices.Actions.length > 0}
         <div class="field">
@@ -199,11 +285,16 @@
         <p class="notice-inline notice-inline--danger" role="alert">{formError}</p>
       {/if}
 
-      <div>
+      <div class="form-actions">
         <button type="submit" class="btn btn--primary" disabled={busy}>
           <Icon name="check" size="sm" />
-          <span>{t("studio.scenes.saveCurrent")}</span>
+          <span>{editingScene ? t("automate.updateScene") : t("studio.scenes.saveCurrent")}</span>
         </button>
+        {#if editingScene}
+          <button type="button" class="btn" disabled={busy} onclick={cancelEdit}>
+            {t("common.cancel")}
+          </button>
+        {/if}
       </div>
     </form>
   </article>
@@ -213,7 +304,7 @@
   .studio-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--sp-4);
+    gap: var(--sp-3);
     align-items: start;
   }
 
@@ -222,7 +313,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-panel);
     box-shadow: inset 0 1px 0 var(--edge-highlight);
-    padding: 18px 20px;
+    padding: 16px 18px;
     display: flex;
     flex-direction: column;
     gap: var(--sp-3);
@@ -249,14 +340,14 @@
 
   .panel__title {
     margin: 0;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
   }
 
   .panel__prose {
     margin: 0;
     color: var(--text-secondary);
-    line-height: 1.55;
+    line-height: 1.5;
   }
 
   .item-list {
@@ -275,6 +366,10 @@
     gap: 8px;
   }
 
+  .item-card.is-editing {
+    border-color: var(--violet);
+  }
+
   .item-card__head {
     display: flex;
     align-items: center;
@@ -290,6 +385,7 @@
   .item-card__actions {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
   }
 
@@ -297,6 +393,12 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+
+  .form-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 
   .check-list {

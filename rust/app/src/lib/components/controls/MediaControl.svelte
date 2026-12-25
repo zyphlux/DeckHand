@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { DeckProfile, DeckWidget, DeviceState } from "$lib/api/types";
   import type { StackedPlacement } from "$lib/deck/rules";
-  import { hostError, t } from "$lib/i18n/index.svelte";
+  import { hostError, isSystemWidgetTitle, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import ControlFrame from "./ControlFrame.svelte";
@@ -14,6 +14,8 @@
     editing: boolean;
     selected: boolean;
     onSelect?: (id: string, viaKeyboard: boolean) => void;
+    onOpenInspector?: (id: string) => void;
+    onContextMenu?: (widget: DeckWidget, x: number, y: number) => void;
     onStartMove?: (widget: DeckWidget, e: PointerEvent) => void;
     onStartResize?: (widget: DeckWidget, e: PointerEvent) => void;
   }
@@ -26,6 +28,8 @@
     editing,
     selected,
     onSelect,
+    onOpenInspector,
+    onContextMenu,
     onStartMove,
     onStartResize,
   }: Props = $props();
@@ -64,9 +68,11 @@
   {editing}
   {selected}
   disabled={!editing && !media}
-  ariaLabel={widget.Title.trim() || t("kinds.media.label")}
+  ariaLabel={(!isSystemWidgetTitle(widget.Title) && widget.Title.trim()) || t("kinds.media.label")}
   tooltip={media ? `${trackText}${media.App ? ` (${media.App})` : ""}` : t("controls.media.noControllableMedia")}
   {onSelect}
+  {onOpenInspector}
+  {onContextMenu}
   {onStartMove}
   {onStartResize}
 >

@@ -1,8 +1,10 @@
 import { zhCN, type MessageKey, type Messages } from "./zh-CN";
 import { en } from "./en";
+import { formatSystemPageName, isSystemWidgetTitle } from "./system-names";
 
 export type { MessageKey, Messages };
 export type Locale = "zh-CN" | "en";
+export { isSystemWidgetTitle };
 
 let currentLocale = $state<Locale>("zh-CN");
 
@@ -46,6 +48,11 @@ export function t(key: MessageKey, params?: Record<string, string | number>): st
   return raw.replace(/\{(\w+)\}/g, (match, name: string) =>
     Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match
   );
+}
+
+/** Display a stored page name with system-name translation (zh-CN <-> en). */
+export function displayPageName(storedName: string): string {
+  return formatSystemPageName(storedName, currentLocale);
 }
 
 /** Format HH:mm for the header and clock widget using Intl.DateTimeFormat(locale). */
@@ -167,13 +174,16 @@ const HOST_MESSAGES_EN: Record<string, string> = {
   "无法启动音频工作线程": "Failed to start audio worker thread",
   "音频工作线程已停止": "Audio worker thread stopped",
 
-  // deckhand-win/src/bluetooth.rs
+  // deckhand-win/src/bluetooth.rs & host status strings
   "无法为该设备建立音频接收": "Cannot open audio receiver for this device",
   "请求超时": "Request timed out",
   "系统拒绝": "Denied by system",
   "未知错误": "Unknown error",
   "蓝牙音频已建立": "Bluetooth audio connected",
   "蓝牙音频已断开": "Bluetooth audio disconnected",
+  "已就绪": "Ready",
+  "未连接": "Not connected",
+  "模拟状态": "Simulated",
 
   // deckhand-win/src/comms_sync.rs
   "未知的同步方向": "Unknown sync direction",
@@ -299,10 +309,16 @@ const CODE_FALLBACKS_ZH: Record<string, string> = {
 const SCENE_ERR_RE =
   /^场景已完成 (\d+)\/(\d+) 步；第 (\d+) 步失败：(.+)。已停止后续动作，未回滚。$/;
 const AUDIO_WIN_ERR_RE = /^音频设备操作失败（(.+)）$/;
+const BT_CONNECTED_RE = /^已连接 (.+)$/;
 
 function translateMessageToEn(msg: string): string {
   const exact = HOST_MESSAGES_EN[msg];
   if (exact) return exact;
+
+  const btMatch = BT_CONNECTED_RE.exec(msg);
+  if (btMatch) {
+    return `Connected to ${btMatch[1]}`;
+  }
 
   const sceneMatch = SCENE_ERR_RE.exec(msg);
   if (sceneMatch) {

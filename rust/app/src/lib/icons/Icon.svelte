@@ -62,7 +62,15 @@
     | "folder"
     | "star"
     | "flame"
-    | "bell";
+    | "bell"
+    | "search"
+    | "palette"
+    | "arrow-right"
+    | "external-link"
+    | "chevron-down"
+    | "chevron-up"
+    | "target"
+    | "layers";
 
   interface Props {
     name: IconName | string;
@@ -258,6 +266,30 @@
   {:else if name === "bell"}
     <path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8Z" />
     <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+  {:else if name === "search"}
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  {:else if name === "palette"}
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="9" cy="10" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="13" cy="8.5" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="15.5" cy="11.5" r="1.2" fill="currentColor" stroke="none" />
+    <path d="M14.5 15.5c-.6.6-1.4.8-2.2.5" />
+  {:else if name === "arrow-right"}
+    <path d="M5 12h14M13 6l6 6-6 6" />
+  {:else if name === "external-link"}
+    <path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+  {:else if name === "chevron-down"}
+    <path d="m6 9 6 6 6-6" />
+  {:else if name === "chevron-up"}
+    <path d="m18 15-6-6-6 6" />
+  {:else if name === "target"}
+    <circle cx="12" cy="12" r="8" />
+    <circle cx="12" cy="12" r="3" />
+  {:else if name === "layers"}
+    <polygon points="12 3 2 8 12 13 22 8 12 3" />
+    <polyline points="2 12.5 12 17.5 22 12.5" />
+    <polyline points="2 17 12 22 22 17" />
   {:else}
     <rect x="3" y="3" width="7" height="7" rx="1.5" />
     <rect x="14" y="3" width="7" height="7" rx="1.5" />

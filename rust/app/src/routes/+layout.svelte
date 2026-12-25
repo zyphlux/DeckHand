@@ -16,17 +16,24 @@
   beforeNavigate(({ type, to, cancel }) => {
     if (type !== "link" || !to || shouldUseMock()) return;
     const path = to.route.id;
-    if (path !== "/" && path !== "/studio" && path !== "/flyout") return;
-    cancel();
-    const kind = path === "/" ? "main" : path === "/studio" ? "studio" : "flyout";
-    void openWindow(kind).catch((err) =>
-      appStore.showToast(hostError(null, err instanceof Error ? err.message : undefined), true)
-    );
+    if (path === "/flyout") {
+      cancel();
+      void openWindow("flyout").catch((err) =>
+        appStore.showToast(hostError(null, err instanceof Error ? err.message : undefined), true)
+      );
+    } else if (path === "/studio") {
+      cancel();
+      void openWindow("main", "devices").catch((err) =>
+        appStore.showToast(hostError(null, err instanceof Error ? err.message : undefined), true)
+      );
+    }
   });
 
   onMount(() => {
     appStore.init();
-    return () => { void appStore.destroy(); };
+    return () => {
+      void appStore.destroy();
+    };
   });
 </script>
 

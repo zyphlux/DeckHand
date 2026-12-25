@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { DeckProfile, DeckWidget } from "$lib/api/types";
   import { accentOf, getKindLabel, type StackedPlacement } from "$lib/deck/rules";
-  import { t } from "$lib/i18n/index.svelte";
+  import { isSystemWidgetTitle, t } from "$lib/i18n/index.svelte";
 
   interface Props {
     widget: DeckWidget;
@@ -23,6 +23,8 @@
     tooltip?: string;
     onAction?: () => void;
     onSelect?: (id: string, viaKeyboard: boolean) => void;
+    onOpenInspector?: (id: string) => void;
+    onContextMenu?: (widget: DeckWidget, x: number, y: number) => void;
     onStartMove?: (widget: DeckWidget, e: PointerEvent) => void;
     onStartResize?: (widget: DeckWidget, e: PointerEvent) => void;
     children: Snippet;
@@ -44,10 +46,74 @@
     tooltip = undefined,
     onAction,
     onSelect,
+    onOpenInspector,
+    onContextMenu,
     onStartMove,
     onStartResize,
     children,
   }: Props = $props();
+
+  const LONG_PRESS_MS = 500;
+  let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+  let longPressStart = { x: 0, y: 0 };
+  let suppressNextClick = false;
+
+  $effect(() => {
+    return () => {
+      if (longPressTimer !== null) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
+  });
+
+  function cancelLongPress(): void {
+    if (longPressTimer !== null) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  }
+
+  function handleContextMenu(e: MouseEvent): void {
+    if (!onContextMenu) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cancelLongPress();
+    onContextMenu(widget, e.clientX, e.clientY);
+  }
+
+  function handleViewPointerDown(e: PointerEvent): void {
+    if (editing || !onContextMenu || e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[role="slider"]')) return;
+    cancelLongPress();
+    longPressStart = { x: e.clientX, y: e.clientY };
+    const cx = e.clientX;
+    const cy = e.clientY;
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      suppressNextClick = true;
+      onContextMenu(widget, cx, cy);
+    }, LONG_PRESS_MS);
+  }
+
+  function handleViewPointerMove(e: PointerEvent): void {
+    if (longPressTimer === null) return;
+    if (
+      Math.abs(e.clientX - longPressStart.x) > 8 ||
+      Math.abs(e.clientY - longPressStart.y) > 8
+    ) {
+      cancelLongPress();
+    }
+  }
+
+  function handleActionClick(): void {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
+    onAction?.();
+  }
 
   const accent = $derived(accentOf(widget, profile));
   const col = $derived(stackedPlacement ? stackedPlacement.x : widget.X);
@@ -62,12 +128,27 @@
     onSelect?.(widget.Id, false);
   }
 
+  function handleEditDblClick(): void {
+    onSelect?.(widget.Id, false);
+    onOpenInspector?.(widget.Id);
+  }
+
   function handleEditKeyDown(e: KeyboardEvent): void {
-    if (e.key === "Enter" || e.key === " ") {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      onSelect?.(widget.Id, true);
+      onOpenInspector?.(widget.Id);
+    } else if (e.key === " ") {
       e.preventDefault();
       onSelect?.(widget.Id, true);
     }
   }
+
+  const effectiveEditName = $derived(
+    ariaLabel ||
+      (!isSystemWidgetTitle(widget.Title) ? widget.Title.trim() : "") ||
+      getKindLabel(widget.Kind)
+  );
 
   function handleMovePointerDown(e: PointerEvent): void {
     if (!editing || e.button !== 0) return;
@@ -102,11 +183,13 @@
     tabindex="0"
     aria-pressed={selected}
     aria-label={t("deck.selectControlAria", {
-      name: ariaLabel || widget.Title || getKindLabel(widget.Kind),
+      name: effectiveEditName,
     })}
     onclick={handleEditClick}
+    ondblclick={handleEditDblClick}
     onkeydown={handleEditKeyDown}
     onpointerdown={handleMovePointerDown}
+    oncontextmenu={handleContextMenu}
   >
     <div class="ctrl__content ctrl__content--inert">
       {@render children()}
@@ -143,7 +226,12 @@
     aria-label={ariaLabel}
     aria-pressed={pressed}
     disabled={disabled || busy}
-    onclick={() => onAction?.()}
+    onclick={handleActionClick}
+    oncontextmenu={handleContextMenu}
+    onpointerdown={handleViewPointerDown}
+    onpointermove={handleViewPointerMove}
+    onpointerup={cancelLongPress}
+    onpointercancel={cancelLongPress}
   >
     <div class="ctrl__content">
       {@render children()}
@@ -151,6 +239,7 @@
   </button>
 {:else}
   <div
+    role="group"
     class={[
       "ctrl",
       {
@@ -163,6 +252,11 @@
     data-widget-id={widget.Id}
     data-accent={accent}
     title={tooltip}
+    oncontextmenu={handleContextMenu}
+    onpointerdown={handleViewPointerDown}
+    onpointermove={handleViewPointerMove}
+    onpointerup={cancelLongPress}
+    onpointercancel={cancelLongPress}
   >
     <div class="ctrl__content">
       {@render children()}

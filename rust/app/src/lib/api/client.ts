@@ -27,10 +27,15 @@ import {
   newUuid,
   validateDeck,
 } from "$lib/deck/rules";
+import { MOCK_HOST_ZH, SYSTEM_PAGE_KEYS } from "$lib/i18n/system-names";
 
 export interface SendExtra {
   action?: SavedAction;
   scene?: SavedScene;
+}
+
+export interface NavigatePayload {
+  View: string;
 }
 
 export interface DeckHandClient {
@@ -45,6 +50,7 @@ export interface DeckHandClient {
   loadDeck(): Promise<DeckProfile>;
   saveDeck(profile: DeckProfile): Promise<void>;
   onState(cb: (state: StateEnvelope) => void): Promise<() => void>;
+  onNavigate(cb: (view: string) => void): Promise<() => void>;
   loadUiSettings(): Promise<UiSettingsView>;
   saveUiSettings(settings: UiSettings): Promise<void>;
   onUiSettings(cb: (settings: UiSettingsView) => void): Promise<() => void>;
@@ -209,7 +215,7 @@ function makeInitialDevices(): DeviceState {
       { Id: "bt-ipad", Name: "iPad Pro" },
     ],
     BluetoothError: null,
-    BluetoothStatus: "已就绪",
+    BluetoothStatus: MOCK_HOST_ZH.btReady,
     ConnectedBluetoothId: "bt-iphone",
     Actions: [
       {
@@ -311,7 +317,7 @@ function makeInitialDeck(): DeckProfile {
     Pages: [
       {
         Id: homeId,
-        Name: "主页",
+        Name: SYSTEM_PAGE_KEYS.home,
         Position: 0,
         Columns: 4,
         Widgets: [
@@ -366,7 +372,7 @@ function makeInitialDeck(): DeckProfile {
           {
             Id: "10000000-0000-4000-8000-000000000005",
             Kind: "hdr",
-            Title: "HDR",
+            Title: "",
             X: 0,
             Y: 4,
             Width: 1,
@@ -427,7 +433,7 @@ function makeInitialDeck(): DeckProfile {
       },
       {
         Id: mixerId,
-        Name: "混音",
+        Name: SYSTEM_PAGE_KEYS.mixer,
         Position: 1,
         Columns: 4,
         Widgets: [
@@ -471,7 +477,7 @@ function makeInitialDeck(): DeckProfile {
       },
       {
         Id: quickId,
-        Name: "快捷",
+        Name: SYSTEM_PAGE_KEYS.quick,
         Position: 2,
         Columns: 4,
         Widgets: [
@@ -528,7 +534,7 @@ function makeInitialDeck(): DeckProfile {
           {
             Id: "30000000-0000-4000-8000-000000000005",
             Kind: "launch",
-            Title: "声音设置",
+            Title: "",
             X: 3,
             Y: 1,
             Width: 1,
@@ -579,7 +585,7 @@ function makeInitialDeck(): DeckProfile {
       },
       {
         Id: trayId,
-        Name: "托盘",
+        Name: SYSTEM_PAGE_KEYS.tray,
         Position: 3,
         Columns: 4,
         Widgets: [
@@ -707,6 +713,10 @@ export class MockClient implements DeckHandClient {
     };
   }
 
+  async onNavigate(_cb: (view: string) => void): Promise<() => void> {
+    return () => {};
+  }
+
   async loadUiSettings(): Promise<UiSettingsView> {
     const stored = readStoredUiSettings();
     return {
@@ -721,7 +731,7 @@ export class MockClient implements DeckHandClient {
       !isValidLanguageSetting(settings.Language) ||
       !isValidThemeSetting(settings.Theme)
     ) {
-      throw new Error("界面设置无效");
+      throw new Error(MOCK_HOST_ZH.invalidUiSettings);
     }
     const clean: UiSettings = {
       Version: 1,
@@ -766,7 +776,7 @@ export class MockClient implements DeckHandClient {
         Id: id,
         Success: true,
         Code: "OK",
-        Message: "监控采样",
+        Message: MOCK_HOST_ZH.metricsSample,
         State: null,
         Value: null,
         Metrics: m,
@@ -779,7 +789,7 @@ export class MockClient implements DeckHandClient {
         Id: id,
         Success: true,
         Code: "OK",
-        Message: "已完成",
+        Message: MOCK_HOST_ZH.ok,
         State: env,
         Value: null,
         Metrics: null,
@@ -795,13 +805,13 @@ export class MockClient implements DeckHandClient {
         Id: id,
         Success: true,
         Code: "OK",
-        Message: "已完成",
+        Message: MOCK_HOST_ZH.ok,
         State: env,
         Value: replyValue,
         Metrics: null,
       };
     } catch (err) {
-      const message = err instanceof Error ? err.message : "命令执行失败";
+      const message = err instanceof Error ? err.message : MOCK_HOST_ZH.commandFailed;
       return {
         Id: id,
         Success: false,
@@ -823,7 +833,7 @@ export class MockClient implements DeckHandClient {
     switch (type) {
       case "audio.volume.set": {
         if (value === null || !Number.isFinite(value) || value < 0 || value > 100) {
-          throw new Error("数值必须为 0–100");
+          throw new Error(MOCK_HOST_ZH.valueRange);
         }
         const pct = Math.round(value);
         this.devices.Audio.Volume = pct / 100;
@@ -835,7 +845,7 @@ export class MockClient implements DeckHandClient {
 
       case "audio.mute.set": {
         if (value !== 0 && value !== 1) {
-          throw new Error("静音值必须为 0 或 1");
+          throw new Error(MOCK_HOST_ZH.muteRange);
         }
         this.devices.Audio.Muted = value === 1;
         return value;
@@ -843,7 +853,7 @@ export class MockClient implements DeckHandClient {
 
       case "audio.output.set": {
         const target = this.devices.Audio.Devices.find((d) => d.Id === resourceId);
-        if (!target) throw new Error("未找到指定的音频输出设备");
+        if (!target) throw new Error(MOCK_HOST_ZH.outputNotFound);
         for (const d of this.devices.Audio.Devices) {
           d.IsDefault = d.Id === target.Id;
         }
@@ -854,9 +864,9 @@ export class MockClient implements DeckHandClient {
       }
 
       case "audio.input.volume.set": {
-        if (!this.devices.Input) throw new Error("没有可用麦克风");
+        if (!this.devices.Input) throw new Error(MOCK_HOST_ZH.noMic);
         if (value === null || !Number.isFinite(value) || value < 0 || value > 100) {
-          throw new Error("数值必须为 0–100");
+          throw new Error(MOCK_HOST_ZH.valueRange);
         }
         const pct = Math.round(value);
         this.devices.Input.Volume = pct / 100;
@@ -867,18 +877,18 @@ export class MockClient implements DeckHandClient {
       }
 
       case "audio.input.mute.set": {
-        if (!this.devices.Input) throw new Error("没有可用麦克风");
+        if (!this.devices.Input) throw new Error(MOCK_HOST_ZH.noMic);
         if (value !== 0 && value !== 1) {
-          throw new Error("静音值必须为 0 或 1");
+          throw new Error(MOCK_HOST_ZH.muteRange);
         }
         this.devices.Input.Muted = value === 1;
         return value;
       }
 
       case "audio.input.set": {
-        if (!this.devices.Input) throw new Error("没有可用麦克风");
+        if (!this.devices.Input) throw new Error(MOCK_HOST_ZH.noMic);
         const target = this.devices.Input.Devices.find((d) => d.Id === resourceId);
-        if (!target) throw new Error("未找到指定的麦克风设备");
+        if (!target) throw new Error(MOCK_HOST_ZH.micNotFound);
         for (const d of this.devices.Input.Devices) {
           d.IsDefault = d.Id === target.Id;
         }
@@ -890,9 +900,9 @@ export class MockClient implements DeckHandClient {
 
       case "audio.app.volume.set": {
         const app = (this.devices.Apps ?? []).find((a) => a.Id === resourceId);
-        if (!app) throw new Error("找不到该应用的音频会话");
+        if (!app) throw new Error(MOCK_HOST_ZH.appSessionNotFound);
         if (value === null || !Number.isFinite(value) || value < 0 || value > 100) {
-          throw new Error("数值必须为 0–100");
+          throw new Error(MOCK_HOST_ZH.valueRange);
         }
         const pct = Math.round(value);
         app.Volume = pct;
@@ -904,9 +914,9 @@ export class MockClient implements DeckHandClient {
 
       case "audio.app.mute.set": {
         const app = (this.devices.Apps ?? []).find((a) => a.Id === resourceId);
-        if (!app) throw new Error("找不到该应用的音频会话");
+        if (!app) throw new Error(MOCK_HOST_ZH.appSessionNotFound);
         if (value !== 0 && value !== 1) {
-          throw new Error("静音值必须为 0 或 1");
+          throw new Error(MOCK_HOST_ZH.muteRange);
         }
         app.Muted = value === 1;
         return value;
@@ -914,10 +924,10 @@ export class MockClient implements DeckHandClient {
 
       case "audio.commsync.set": {
         if (!this.devices.CommsSync) {
-          throw new Error("当前实例未运行通信设备同步");
+          throw new Error(MOCK_HOST_ZH.commsNotRunning);
         }
         if (value !== 0 && value !== 1) {
-          throw new Error("同步值必须为 0 或 1");
+          throw new Error(MOCK_HOST_ZH.syncValueRange);
         }
         if (resourceId === "output") {
           this.devices.CommsSync.Output = value === 1;
@@ -935,15 +945,15 @@ export class MockClient implements DeckHandClient {
           }
           return value;
         }
-        throw new Error("同步方向必须为 output 或 input");
+        throw new Error(MOCK_HOST_ZH.syncDirRange);
       }
 
       case "display.brightness.set": {
         const disp = this.devices.Displays.find((d) => d.Id === resourceId);
-        if (!disp) throw new Error("显示器未找到或已离线");
-        if (!disp.BrightnessSupported) throw new Error("此屏不支持硬件亮度控制");
+        if (!disp) throw new Error(MOCK_HOST_ZH.displayNotFound);
+        if (!disp.BrightnessSupported) throw new Error(MOCK_HOST_ZH.brightnessUnsupported);
         if (value === null || !Number.isFinite(value) || value < 0 || value > 100) {
-          throw new Error("数值必须为 0–100");
+          throw new Error(MOCK_HOST_ZH.valueRange);
         }
         const pct = Math.round(value);
         const span = Math.max(1, disp.Maximum - disp.Minimum);
@@ -955,10 +965,10 @@ export class MockClient implements DeckHandClient {
         const disp = this.devices.Displays.find(
           (d) => d.Color.DevicePath === resourceId || d.Id === resourceId
         );
-        if (!disp) throw new Error("显示器未找到或已离线");
-        if (disp.Color.Mode !== "HDR") throw new Error("此屏当前未开启 HDR");
+        if (!disp) throw new Error(MOCK_HOST_ZH.displayNotFound);
+        if (disp.Color.Mode !== "HDR") throw new Error(MOCK_HOST_ZH.hdrOff);
         if (value === null || !Number.isFinite(value) || value < 0 || value > 100) {
-          throw new Error("数值必须为 0–100");
+          throw new Error(MOCK_HOST_ZH.valueRange);
         }
         const pct = Math.round(value);
         disp.Color.SdrPercent = pct;
@@ -968,14 +978,14 @@ export class MockClient implements DeckHandClient {
 
       case "display.hdr.set": {
         const disp = this.devices.Displays.find((d) => d.Id === resourceId);
-        if (!disp) throw new Error("显示器未找到或已离线");
+        if (!disp) throw new Error(MOCK_HOST_ZH.displayNotFound);
         const supported =
           typeof disp.HdrSupported === "boolean"
             ? disp.HdrSupported
             : Boolean(disp.Color.HdrSupported);
-        if (!supported) throw new Error("此显示器不支持 HDR");
+        if (!supported) throw new Error(MOCK_HOST_ZH.hdrUnsupported);
         if (value !== 0 && value !== 1) {
-          throw new Error("HDR 开关值必须为 0 或 1");
+          throw new Error(MOCK_HOST_ZH.hdrRange);
         }
         if (value === 1) {
           disp.Color.Mode = "HDR";
@@ -990,13 +1000,13 @@ export class MockClient implements DeckHandClient {
       }
 
       case "media.playpause": {
-        if (!this.devices.Media) throw new Error("当前没有可控制的媒体");
+        if (!this.devices.Media) throw new Error(MOCK_HOST_ZH.noMedia);
         this.devices.Media.Playing = !this.devices.Media.Playing;
         return this.devices.Media.Playing ? 1 : 0;
       }
 
       case "media.next": {
-        if (!this.devices.Media) throw new Error("当前没有可控制的媒体");
+        if (!this.devices.Media) throw new Error(MOCK_HOST_ZH.noMedia);
         this.mediaTrackIndex = (this.mediaTrackIndex + 1) % MOCK_PLAYLIST.length;
         this.devices.Media = {
           ...MOCK_PLAYLIST[this.mediaTrackIndex],
@@ -1006,7 +1016,7 @@ export class MockClient implements DeckHandClient {
       }
 
       case "media.previous": {
-        if (!this.devices.Media) throw new Error("当前没有可控制的媒体");
+        if (!this.devices.Media) throw new Error(MOCK_HOST_ZH.noMedia);
         this.mediaTrackIndex =
           (this.mediaTrackIndex - 1 + MOCK_PLAYLIST.length) % MOCK_PLAYLIST.length;
         this.devices.Media = {
@@ -1022,7 +1032,7 @@ export class MockClient implements DeckHandClient {
           resourceId !== "balanced" &&
           resourceId !== "performance"
         ) {
-          throw new Error("无法切换电源模式");
+          throw new Error(MOCK_HOST_ZH.powerModeFailed);
         }
         if (!this.devices.Power) {
           this.devices.Power = { Mode: resourceId, OnBattery: false };
@@ -1034,7 +1044,7 @@ export class MockClient implements DeckHandClient {
 
       case "system.awake.set": {
         if (value !== 0 && value !== 1) {
-          throw new Error("保持唤醒值必须为 0 或 1");
+          throw new Error(MOCK_HOST_ZH.keepAwakeRange);
         }
         this.devices.KeepAwake = value === 1;
         return value;
@@ -1050,29 +1060,29 @@ export class MockClient implements DeckHandClient {
 
       case "launch.run": {
         if (!isValidLaunchTarget(resourceId)) {
-          throw new Error("启动目标无效");
+          throw new Error(MOCK_HOST_ZH.invalidLaunchTarget);
         }
         return null;
       }
 
       case "bluetooth.connect": {
         const phone = this.devices.Bluetooth.find((b) => b.Id === resourceId);
-        if (!phone) throw new Error("未找到已配对的手机");
+        if (!phone) throw new Error(MOCK_HOST_ZH.phoneNotFound);
         this.devices.ConnectedBluetoothId = phone.Id;
-        this.devices.BluetoothStatus = `已连接 ${phone.Name}`;
+        this.devices.BluetoothStatus = `${MOCK_HOST_ZH.btConnectedPrefix}${phone.Name}`;
         return null;
       }
 
       case "bluetooth.disconnect": {
         this.devices.ConnectedBluetoothId = null;
-        this.devices.BluetoothStatus = "未连接";
+        this.devices.BluetoothStatus = MOCK_HOST_ZH.btDisconnected;
         return null;
       }
 
       case "action.save": {
         const act = extra?.action;
         if (!act || !act.Name.trim() || !act.Target.trim()) {
-          throw new Error("请填写快捷操作名称与目标路径");
+          throw new Error(MOCK_HOST_ZH.actionRequired);
         }
         const idx = this.devices.Actions.findIndex((a) => a.Id === act.Id);
         const saved: SavedAction = {
@@ -1088,7 +1098,7 @@ export class MockClient implements DeckHandClient {
 
       case "action.run": {
         const act = this.devices.Actions.find((a) => a.Id === resourceId);
-        if (!act) throw new Error("快捷操作未找到或已删除");
+        if (!act) throw new Error(MOCK_HOST_ZH.actionNotFound);
         return null;
       }
 
@@ -1096,7 +1106,7 @@ export class MockClient implements DeckHandClient {
         const before = this.devices.Actions.length;
         this.devices.Actions = this.devices.Actions.filter((a) => a.Id !== resourceId);
         if (this.devices.Actions.length === before) {
-          throw new Error("快捷操作不存在");
+          throw new Error(MOCK_HOST_ZH.actionMissing);
         }
         return null;
       }
@@ -1104,7 +1114,7 @@ export class MockClient implements DeckHandClient {
       case "scene.save": {
         const sc = extra?.scene;
         if (!sc || !sc.Name.trim()) {
-          throw new Error("请填写场景名称");
+          throw new Error(MOCK_HOST_ZH.sceneRequired);
         }
         const saved: SavedScene = {
           Id: sc.Id || newUuid(),
@@ -1119,7 +1129,7 @@ export class MockClient implements DeckHandClient {
 
       case "scene.run": {
         const sc = this.devices.Scenes.find((s) => s.Id === resourceId);
-        if (!sc) throw new Error("场景未找到或已删除");
+        if (!sc) throw new Error(MOCK_HOST_ZH.sceneNotFound);
         let completed = 0;
         for (const step of sc.Steps) {
           this.applyCommand(step.Type, step.ResourceId, step.Value);
@@ -1132,13 +1142,13 @@ export class MockClient implements DeckHandClient {
         const before = this.devices.Scenes.length;
         this.devices.Scenes = this.devices.Scenes.filter((s) => s.Id !== resourceId);
         if (this.devices.Scenes.length === before) {
-          throw new Error("场景不存在");
+          throw new Error(MOCK_HOST_ZH.sceneMissing);
         }
         return null;
       }
 
       default:
-        throw new Error(`不支持的动作：${type}`);
+        throw new Error(`${MOCK_HOST_ZH.unsupportedActionPrefix}${type}`);
     }
   }
 }
@@ -1164,7 +1174,7 @@ export class TauriClient implements DeckHandClient {
   async state(): Promise<StateEnvelope> {
     const reply = await this.send("state.get");
     if (!reply.Success || !reply.State) {
-      throw new Error(reply.Message || "无法读取主机状态");
+      throw new Error(reply.Message || MOCK_HOST_ZH.cannotReadState);
     }
     return reply.State;
   }
@@ -1196,6 +1206,25 @@ export class TauriClient implements DeckHandClient {
     return await listen<StateEnvelope>("deckhand://state", ({ payload }) => cb(payload));
   }
 
+  async onNavigate(cb: (view: string) => void): Promise<() => void> {
+    return await listen<NavigatePayload | { view?: string } | string>(
+      "deckhand://navigate",
+      ({ payload }) => {
+        const raw =
+          typeof payload === "string"
+            ? payload
+            : typeof payload === "object" && payload !== null
+              ? "View" in payload && typeof payload.View === "string"
+                ? payload.View
+                : "view" in payload && typeof payload.view === "string"
+                  ? payload.view
+                  : ""
+              : "";
+        if (raw) cb(raw);
+      }
+    );
+  }
+
   async loadUiSettings(): Promise<UiSettingsView> {
     return native<UiSettingsView>("ui_settings_load");
   }
@@ -1217,8 +1246,8 @@ async function native<T>(command: string, args?: Record<string, unknown>): Promi
   }
 }
 
-export function openWindow(kind: "main" | "studio" | "flyout"): Promise<void> {
-  return native<void>("open_window", { kind });
+export function openWindow(kind: "main" | "flyout", view?: string): Promise<void> {
+  return native<void>("open_window", { kind, view });
 }
 
 export const PENDING_EDIT_STORAGE_KEY = "deckhand.pending-edit";

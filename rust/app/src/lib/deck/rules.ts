@@ -19,6 +19,7 @@ import type {
   SceneStep,
 } from "$lib/api/types";
 import { t, type MessageKey } from "$lib/i18n/index.svelte";
+import { isSystemWidgetTitle, SYSTEM_PAGE_KEYS } from "$lib/i18n/system-names";
 
 export const MIN_COLUMNS = 2;
 export const MAX_COLUMNS = 8;
@@ -521,7 +522,7 @@ export function shortName(raw: string): string {
 
 /**
  * Resolve display label for a widget:
- * - Empty Title -> autoName (already shortened)
+ * - Empty or known system default title (zh/en) -> autoName (translated / shortened)
  * - Title matching the raw Windows device name -> shortened version (cleans legacy decks)
  * - Custom Title -> user's Title verbatim
  */
@@ -531,7 +532,7 @@ export function resolveWidgetTitle(
   rawDeviceName?: string | null
 ): string {
   const trimmed = widget.Title.trim();
-  if (!trimmed) return autoName;
+  if (!trimmed || isSystemWidgetTitle(trimmed)) return autoName;
   if (rawDeviceName && trimmed === rawDeviceName.trim()) {
     return shortName(rawDeviceName);
   }
@@ -884,7 +885,7 @@ const DEFAULT_FLYOUT_KINDS: readonly DeckWidgetKind[] = [
  */
 export const BUILTIN_FLYOUT_PAGE: DeckPage = {
   Id: "00000000-0000-4000-8000-00000000f100",
-  Name: "托盘",
+  Name: SYSTEM_PAGE_KEYS.tray,
   Position: 99,
   Columns: 4,
   Widgets: DEFAULT_FLYOUT_KINDS.map((kind, i) => ({
@@ -901,7 +902,7 @@ export const BUILTIN_FLYOUT_PAGE: DeckPage = {
   })),
 };
 
-/** Create a new editable 托盘 page pre-filled with the 4 default flyout controls. */
+/** Create a new editable tray page pre-filled with the 4 default flyout controls. */
 export function createFlyoutDraftPage(profile: DeckProfile): DeckPage {
   const usedPositions = new Set(profile.Pages.map((p) => p.Position));
   let position =
@@ -914,7 +915,7 @@ export function createFlyoutDraftPage(profile: DeckProfile): DeckPage {
   }
   return {
     Id: newUuid(),
-    Name: t("flyout.defaultPageName"),
+    Name: SYSTEM_PAGE_KEYS.tray,
     Position: position,
     Columns: 4,
     Widgets: DEFAULT_FLYOUT_KINDS.map((kind, i) => ({
@@ -1036,6 +1037,51 @@ export function removeWidget(
     return { profile: null, error: t("validation.missingPage") };
   }
   page.Widgets = page.Widgets.filter((w) => w.Id !== widgetId);
+  const err = validateDeck(next);
+  if (err) {
+    return { profile: null, error: err };
+  }
+  return { profile: next, error: null };
+}
+
+/** Move a widget from one page to the first free slot on another page. */
+export function moveWidgetToPage(
+  profile: DeckProfile,
+  fromPageId: string,
+  toPageId: string,
+  widgetId: string
+): { profile: DeckProfile; error: null } | { profile: null; error: string } {
+  if (fromPageId === toPageId) {
+    return { profile: cloneProfile(profile), error: null };
+  }
+  const next = cloneProfile(profile);
+  const source = next.Pages.find((p) => p.Id === fromPageId);
+  const target = next.Pages.find((p) => p.Id === toPageId);
+  if (!source || !target) {
+    return { profile: null, error: t("validation.missingPage") };
+  }
+  const widgetIdx = source.Widgets.findIndex((w) => w.Id === widgetId);
+  if (widgetIdx < 0) {
+    return { profile: null, error: t("deck.invalidPosition") };
+  }
+  const original = source.Widgets[widgetIdx];
+  const targetCols = columnsOf(next, target);
+  const fitWidth = Math.max(1, Math.min(original.Width, targetCols));
+  const fitHeight = Math.max(1, Math.min(original.Height, MAX_WIDGET_HEIGHT));
+  const spot = findSpace(target, targetCols, fitWidth, fitHeight);
+  if (!spot) {
+    return { profile: null, error: t("deck.noSpace") };
+  }
+  source.Widgets.splice(widgetIdx, 1);
+  target.Widgets.push(
+    cleanWidget({
+      ...original,
+      X: spot.X,
+      Y: spot.Y,
+      Width: fitWidth,
+      Height: fitHeight,
+    })
+  );
   const err = validateDeck(next);
   if (err) {
     return { profile: null, error: err };

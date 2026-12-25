@@ -16,7 +16,8 @@
     PRESET_COMMANDS,
     shortName,
   } from "$lib/deck/rules";
-  import { t } from "$lib/i18n/index.svelte";
+  import { isSystemWidgetTitle, t } from "$lib/i18n/index.svelte";
+  import { createInlineConfirm } from "$lib/ui/confirm.svelte";
   import { ICON_PICKER_OPTIONS } from "$lib/icons/catalog";
   import Icon from "$lib/icons/Icon.svelte";
 
@@ -39,6 +40,8 @@
     onUpdateWidget,
     onRemoveWidget,
   }: Props = $props();
+
+  const removeConfirm = createInlineConfirm();
 
   let title = $state("");
   let kind = $state("note");
@@ -71,8 +74,9 @@
 
     if (widget.Id === syncedWidgetId) return;
     syncedWidgetId = widget.Id;
+    removeConfirm.clear();
 
-    title = widget.Title;
+    title = isSystemWidgetTitle(widget.Title) ? "" : widget.Title;
     kind = widget.Kind;
     target = widget.Target ?? "";
     text = widget.Text ?? "";
@@ -413,20 +417,19 @@
     aria-label={t("inspector.closeAria")}
     onclick={onCloseSheet}
   ></button>
-{/if}
 
-<aside class={["inspector", { "is-sheet-open": sheetOpen }]} aria-label={t("inspector.title")}>
-  <div class="inspector__head">
-    <h2 class="inspector__title">{t("inspector.title")}</h2>
-    <button
-      type="button"
-      class="icon-btn inspector__close"
-      aria-label={t("inspector.closeAria")}
-      onclick={onCloseSheet}
-    >
-      <Icon name="close" size="sm" />
-    </button>
-  </div>
+  <aside class="inspector" aria-label={t("inspector.title")}>
+    <div class="inspector__head">
+      <h2 class="inspector__title">{t("inspector.title")}</h2>
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label={t("inspector.closeAria")}
+        onclick={onCloseSheet}
+      >
+        <Icon name="close" size="sm" />
+      </button>
+    </div>
 
   {#if !widget}
     <p class="inspector__empty">{t("inspector.empty")}</p>
@@ -836,27 +839,61 @@
 
       <button
         type="button"
-        class="btn btn--danger remove-btn"
-        onclick={() => widget && onRemoveWidget(widget.Id)}
+        class={["btn", "btn--danger", "remove-btn", { "is-armed": widget ? removeConfirm.isArmed(widget.Id) : false }]}
+        onclick={() => {
+          if (!widget) return;
+          const id = widget.Id;
+          removeConfirm.trigger(id, () => onRemoveWidget(id));
+        }}
       >
         <Icon name="trash" size="sm" />
-        <span>{t("inspector.removeControl")}</span>
+        <span>
+          {widget && removeConfirm.isArmed(widget.Id)
+            ? t("common.confirmRemove")
+            : t("inspector.removeControl")}
+        </span>
       </button>
     </div>
   {/if}
-</aside>
+  </aside>
+{/if}
 
 <style>
+  .inspector-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.36);
+    z-index: 40;
+    cursor: default;
+  }
+
   .inspector {
-    width: 296px;
-    flex-shrink: 0;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(328px, 100vw);
     background: var(--bg-surface);
-    border-left: 1px solid var(--border-subtle);
+    border-left: 1px solid var(--border-strong);
+    box-shadow: var(--elev-float);
     display: flex;
     flex-direction: column;
     overflow-y: auto;
-    padding: 12px 14px 16px;
+    padding: 12px 14px 18px;
     gap: 10px;
+    z-index: 45;
+    animation: inspectorSlideIn var(--dur-panel) var(--ease-panel);
+  }
+
+  @keyframes inspectorSlideIn {
+    from {
+      opacity: 0;
+      transform: translateX(18px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
   }
 
   .inspector__head {
@@ -886,10 +923,6 @@
   .icon-btn:hover {
     background: var(--bg-hover);
     color: var(--text-primary);
-  }
-
-  .inspector__close {
-    display: none;
   }
 
   .inspector__empty {
@@ -1301,40 +1334,22 @@
     margin-top: 2px;
   }
 
-  .inspector-backdrop {
-    display: none;
+  .remove-btn.is-armed {
+    background: var(--danger);
+    color: #FFFFFF;
   }
 
-  @media (max-width: 859px) {
+  @media (max-width: 559px) {
     .inspector {
-      display: none;
-      position: fixed;
+      top: auto;
       left: 0;
       right: 0;
       bottom: 0;
       width: 100%;
-      max-height: 76vh;
-      z-index: 40;
+      max-height: 82vh;
       border-left: none;
       border-top: 1px solid var(--border-strong);
       border-radius: var(--radius-panel) var(--radius-panel) 0 0;
-      box-shadow: var(--elev-float);
-    }
-
-    .inspector.is-sheet-open {
-      display: flex;
-    }
-
-    .inspector-backdrop {
-      display: block;
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.45);
-      z-index: 35;
-    }
-
-    .inspector__close {
-      display: inline-flex;
     }
   }
 </style>

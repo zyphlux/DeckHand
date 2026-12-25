@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { DeckProfile, DeckWidget, DeviceState } from "$lib/api/types";
   import { pickerDevices, shortName, type StackedPlacement } from "$lib/deck/rules";
-  import { hostError, t } from "$lib/i18n/index.svelte";
+  import { hostError, isSystemWidgetTitle, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import ControlFrame from "./ControlFrame.svelte";
@@ -14,6 +14,8 @@
     editing: boolean;
     selected: boolean;
     onSelect?: (id: string, viaKeyboard: boolean) => void;
+    onOpenInspector?: (id: string) => void;
+    onContextMenu?: (widget: DeckWidget, x: number, y: number) => void;
     onStartMove?: (widget: DeckWidget, e: PointerEvent) => void;
     onStartResize?: (widget: DeckWidget, e: PointerEvent) => void;
   }
@@ -26,6 +28,8 @@
     editing,
     selected,
     onSelect,
+    onOpenInspector,
+    onContextMenu,
     onStartMove,
     onStartResize,
   }: Props = $props();
@@ -43,6 +47,10 @@
 
   const POWER_IDS = ["efficiency", "balanced", "performance"] as const;
 
+  const customTitle = $derived(
+    isSystemWidgetTitle(widget.Title) ? "" : widget.Title.trim()
+  );
+
   const model = $derived.by(() => {
     const kind = widget.Kind;
 
@@ -56,7 +64,7 @@
       }));
       return {
         icon: widget.Icon || "output-picker",
-        ariaLabel: widget.Title.trim() || t("controls.picker.switchOutput"),
+        ariaLabel: customTitle || t("controls.picker.switchOutput"),
         chips,
         emptyText: devices.Audio.Error
           ? hostError(null, devices.Audio.Error)
@@ -78,7 +86,7 @@
       }));
       return {
         icon: widget.Icon || "input-picker",
-        ariaLabel: widget.Title.trim() || t("controls.picker.switchMic"),
+        ariaLabel: customTitle || t("controls.picker.switchMic"),
         chips,
         emptyText: !input
           ? t("controls.picker.noMic")
@@ -104,7 +112,7 @@
     });
     return {
       icon: widget.Icon || "power-mode",
-      ariaLabel: widget.Title.trim() || t("kinds.power-mode.label"),
+      ariaLabel: customTitle || t("kinds.power-mode.label"),
       chips: devices.Power ? chips : [],
       emptyText: t("controls.picker.powerUnavailable"),
       select: async (id: string) => {
@@ -113,11 +121,7 @@
     };
   });
 
-  const customHeading = $derived(
-    widget.ShowLabel !== false && widget.Title.trim().length > 0
-      ? widget.Title.trim()
-      : ""
-  );
+  const customHeading = $derived(widget.ShowLabel !== false ? customTitle : "");
 
   function measureChips(): void {
     const strip = stripEl;
@@ -206,6 +210,8 @@
   disabled={!editing && model.chips.length === 0}
   ariaLabel={model.ariaLabel}
   {onSelect}
+  {onOpenInspector}
+  {onContextMenu}
   {onStartMove}
   {onStartResize}
 >
