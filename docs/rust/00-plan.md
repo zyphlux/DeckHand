@@ -42,6 +42,6 @@ Wave 1 (parallel): R1 (Codex) and U1 (AGY). Wave 2: R2a, R2b, U2. Wave 3: R3, U3
 
 ## Process
 
-- Every worker runs in its own git worktree on its own branch (`rr/<task>`) cut from `rust-rewrite`. Workers commit there; they never push and never touch `main`.
-- Claude reviews each branch (diff, tests, budgets), then merges into `rust-rewrite`. Nothing is pushed without the user's OK.
+- Every worker runs in its own git worktree on its own branch (`rr/<task>`) cut from `rust-rewrite`. Workers commit there; merging, pushing and releases happen when the user asks.
+- Claude reviews each branch (diff, tests, budgets), then merges into `rust-rewrite`. Releases are tagged `vX.Y.Z` from `rust-rewrite` and published as GitHub releases with the NSIS installer and its SHA-256.
 - A task is done only when its "Verified by" column passes.
