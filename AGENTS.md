@@ -4,13 +4,14 @@ This branch (`rust-rewrite`) is rewriting DeckHand, a Windows 11 desk-control ap
 
 ## Hard rules
 
-1. **Stay in your worktree and branch.** Commit to your `rr/<task>` branch. Never push, never touch `main`, never rewrite history.
+1. **Work on a branch.** Commit to your `rr/<task>` branch cut from `rust-rewrite`. Merge, push, tag or publish releases when the user asks. Never rewrite history that has been pushed.
 2. **No real device writes.** Do not change volume, default devices, brightness, HDR, Bluetooth or run shortcuts on this machine. Tests use the simulated adapter. A Windows-API test may only read.
 3. **Don't edit the C# app** in `src/` and `tests/` unless your task says so. Treat it as the reference implementation.
 4. **Keep data compatible.** JSON files in `%LocalAppData%\DeckHand` (deck.json, window*.json, workflows, audio-sync.json) must load unchanged. Field names are PascalCase, as written by System.Text.Json.
 5. **Protocol parity.** The host must follow `contracts/local-ipc-v1.md` exactly.
 6. **No new global installs.** Use cargo and npm inside the project. Don't install system software.
-7. **Finish with evidence.** Before your final message, run the checks named in your task and paste the results. If something fails or is skipped, say so plainly.
+7. **No attribution lines.** Commit messages, PR descriptions, release notes, docs and any other text must not contain `Co-Authored-By:` trailers, "Generated with ..." lines or similar AI-tool attribution.
+8. **Finish with evidence.** Before your final message, run the checks named in your task and paste the results. If something fails or is skipped, say so plainly.
 
 ## Skills
 

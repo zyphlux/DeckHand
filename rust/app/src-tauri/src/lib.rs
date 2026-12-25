@@ -1,4 +1,5 @@
 mod host;
+mod launcher;
 #[cfg(test)]
 mod tests;
 mod windows;
@@ -177,7 +178,11 @@ pub fn run() {
             deck_save,
             ui_settings_load,
             ui_settings_save,
-            open_window
+            open_window,
+            launcher::apps_list,
+            launcher::app_icon,
+            launcher::system_tools,
+            launcher::pick_launch_target
         ])
         .run(context)
         .expect("无法启动 DeckHand");

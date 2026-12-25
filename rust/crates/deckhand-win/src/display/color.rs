@@ -28,7 +28,7 @@ struct Advanced {
     mode: u32,
 }
 
-// Private Windows request per Twinkle Tray windows-hdr (THIRD-PARTY-NOTICES.md).
+// Private Windows request; interface facts per THIRD-PARTY-NOTICES.md (Twinkle Tray, set_maxtml).
 #[repr(C)]
 struct SetWhite {
     header: Header,

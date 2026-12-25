@@ -124,8 +124,19 @@
     `grid-column: ${col + 1} / span ${width}; grid-row: ${row + 1} / span ${height};`
   );
 
-  function handleEditClick(): void {
+  /** Where the last move gesture began; null after a resize so its click is ignored. */
+  let pressAt: { x: number; y: number } | null = null;
+  const CLICK_SLOP_PX = 6;
+
+  function handleEditClick(e: MouseEvent): void {
     onSelect?.(widget.Id, false);
+    // A click that did not drag opens the editor; a hidden-until-double-click
+    // editor made tiles look uneditable.
+    const start = pressAt;
+    pressAt = null;
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) <= CLICK_SLOP_PX) {
+      onOpenInspector?.(widget.Id);
+    }
   }
 
   function handleEditDblClick(): void {
@@ -152,6 +163,7 @@
 
   function handleMovePointerDown(e: PointerEvent): void {
     if (!editing || e.button !== 0) return;
+    pressAt = { x: e.clientX, y: e.clientY };
     onSelect?.(widget.Id, false);
     onStartMove?.(widget, e);
   }
@@ -159,6 +171,7 @@
   function handleResizePointerDown(e: PointerEvent): void {
     if (!editing || e.button !== 0) return;
     e.stopPropagation();
+    pressAt = null;
     onSelect?.(widget.Id, false);
     onStartResize?.(widget, e);
   }

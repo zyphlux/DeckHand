@@ -9,6 +9,7 @@
     getPresetCommandMeta,
     isValidLaunchTarget,
     kindAccent,
+    launchTargetShortName,
     MAX_ITEMS,
     MAX_ROWS,
     MAX_WIDGET_HEIGHT,
@@ -20,6 +21,10 @@
   import { createInlineConfirm } from "$lib/ui/confirm.svelte";
   import { ICON_PICKER_OPTIONS } from "$lib/icons/catalog";
   import Icon from "$lib/icons/Icon.svelte";
+  import { pickLaunchTarget, type InstalledApp, type PickerTab } from "$lib/api/launcher";
+  import { systemTargetInfo } from "$lib/launcher/system-targets";
+  import AppIcon from "$lib/components/launcher/AppIcon.svelte";
+  import LaunchPicker from "$lib/components/launcher/LaunchPicker.svelte";
 
   interface Props {
     widget: DeckWidget | null;
@@ -58,6 +63,10 @@
   let yVal = $state<number | string>(0);
   let formError = $state("");
   let iconPickerOpen = $state(false);
+  let appPickerOpen = $state(false);
+  let pickerTab = $state<PickerTab | null>(null);
+  let manualLaunchOpen = $state(false);
+  let pickingPath = $state(false);
 
   let syncedWidgetId = "";
 
@@ -91,6 +100,9 @@
         : 50;
     formError = "";
     iconPickerOpen = false;
+    appPickerOpen = false;
+    // URLs and settings pages can only be typed, so show the text field for them.
+    manualLaunchOpen = /^(https?|ms-settings):/i.test(target);
 
     if (Array.isArray(widget.Items) && widget.Items.length > 0) {
       items = [...widget.Items];
@@ -304,6 +316,42 @@
       return;
     }
     commitPatch({ Target: trimmed || null });
+  }
+
+  function openPicker(tab: PickerTab): void {
+    // Reopen on the tab matching the current target unless a specific one was asked for.
+    const info = systemTargetInfo(target);
+    pickerTab = tab === "settings" && info ? null : tab;
+    appPickerOpen = true;
+  }
+
+  function handleAppPick(app: InstalledApp): void {
+    appPickerOpen = false;
+    target = app.Target;
+    // Settings pages and tools get a localized automatic name; apps keep their own.
+    title = systemTargetInfo(app.Target) ? "" : app.Name.slice(0, 60);
+    commitPatch({ Target: app.Target, Title: title });
+  }
+
+  async function handlePickPath(folder: boolean): Promise<void> {
+    if (pickingPath) return;
+    pickingPath = true;
+    formError = "";
+    try {
+      const path = await pickLaunchTarget(
+        folder,
+        folder ? t("launcher.pickFolderTitle") : t("launcher.pickFileTitle")
+      );
+      if (!path) return;
+      target = path;
+      // A new file or folder takes its own name instead of the previous app's.
+      title = "";
+      commitPatch({ Target: path, Title: "" });
+    } catch (err) {
+      formError = err instanceof Error ? err.message : String(err);
+    } finally {
+      pickingPath = false;
+    }
   }
 
   function handleNoteInput(): void {
@@ -520,24 +568,88 @@
         </label>
       {/if}
 
-      <!-- Launch target text input with inline validation -->
+      <!-- Launch target: installed app, file or folder; manual entry for URLs -->
       {#if kind === "launch"}
-        <label class="field">
+        <div class="field">
           <span class="field__label">{t("inspector.launchTarget")}</span>
-          <input
-            class={["input", "mono-input", { "is-invalid": Boolean(launchValidationError) }]}
-            type="text"
-            maxlength="2048"
-            placeholder={t("inspector.launchTargetPlaceholder")}
-            bind:value={target}
-            oninput={handleLaunchTargetInput}
-          />
-          {#if launchValidationError}
-            <span class="field-error" role="alert">{launchValidationError}</span>
-          {:else}
-            <span class="field-hint">{t("inspector.launchTargetHint")}</span>
+          <div class={["launch-card", { "is-empty": !target }]}>
+            <span class="launch-card__icon">
+              {#if /^ms-settings:/i.test(target)}
+                <Icon name={systemTargetInfo(target)?.icon ?? "settings"} size="md" />
+              {:else}
+                <AppIcon {target} size={32} fallback={target ? "launch" : "plus"} />
+              {/if}
+            </span>
+            <span class="launch-card__text">
+              <span class="launch-card__name">
+                {target ? title.trim() || launchTargetShortName(target) : t("launcher.notSet")}
+              </span>
+              {#if target}
+                <span class="launch-card__path" title={target}>{target}</span>
+              {/if}
+            </span>
+          </div>
+          <div class="launch-actions">
+            <button
+              type="button"
+              class="btn btn--primary launch-actions__main"
+              onclick={() => openPicker("apps")}
+            >
+              <Icon name="gamepad" size="sm" />
+              <span>{t("launcher.chooseApp")}</span>
+            </button>
+            <button
+              type="button"
+              class="btn launch-actions__main"
+              onclick={() => openPicker("settings")}
+            >
+              <Icon name="settings" size="sm" />
+              <span>{t("launcher.chooseSystem")}</span>
+            </button>
+            <button
+              type="button"
+              class="btn"
+              disabled={pickingPath}
+              onclick={() => void handlePickPath(false)}
+            >
+              <Icon name="note" size="sm" />
+              <span>{t("launcher.chooseFile")}</span>
+            </button>
+            <button
+              type="button"
+              class="btn"
+              disabled={pickingPath}
+              onclick={() => void handlePickPath(true)}
+            >
+              <Icon name="folder" size="sm" />
+              <span>{t("launcher.chooseFolder")}</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            class="link-btn launch-manual-toggle"
+            aria-expanded={manualLaunchOpen}
+            onclick={() => (manualLaunchOpen = !manualLaunchOpen)}
+          >
+            {manualLaunchOpen ? t("inspector.collapse") : t("launcher.manualEntry")}
+          </button>
+          {#if manualLaunchOpen}
+            <input
+              class={["input", "mono-input", { "is-invalid": Boolean(launchValidationError) }]}
+              type="text"
+              maxlength="2048"
+              aria-label={t("launcher.manualEntry")}
+              placeholder={t("inspector.launchTargetPlaceholder")}
+              bind:value={target}
+              oninput={handleLaunchTargetInput}
+            />
+            {#if launchValidationError}
+              <span class="field-error" role="alert">{launchValidationError}</span>
+            {:else}
+              <span class="field-hint">{t("inspector.launchTargetHint")}</span>
+            {/if}
           {/if}
-        </label>
+        </div>
       {/if}
 
       <!-- Items multi-select with reorder -->
@@ -858,6 +970,15 @@
   </aside>
 {/if}
 
+{#if appPickerOpen && kind === "launch"}
+  <LaunchPicker
+    current={target}
+    initialTab={pickerTab}
+    onPick={handleAppPick}
+    onClose={() => (appPickerOpen = false)}
+  />
+{/if}
+
 <style>
   .inspector-backdrop {
     position: fixed;
@@ -961,6 +1082,83 @@
     font-size: 11px;
     color: var(--danger);
     line-height: 1.4;
+  }
+
+  .launch-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    min-width: 0;
+  }
+
+  .launch-card.is-empty {
+    border-style: dashed;
+    color: var(--text-muted);
+  }
+
+  .launch-card__icon {
+    width: 40px;
+    height: 40px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: var(--bg-raised);
+    color: var(--violet);
+  }
+
+  .launch-card__text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .launch-card__name {
+    font-size: var(--type-body);
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .launch-card.is-empty .launch-card__name {
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+
+  .launch-card__path {
+    font-family: var(--font-mono);
+    font-size: var(--type-micro);
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .launch-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .launch-actions .btn {
+    gap: 6px;
+    min-height: 36px;
+  }
+
+  .launch-actions__main {
+    grid-column: 1 / -1;
+  }
+
+  .launch-manual-toggle {
+    align-self: flex-start;
   }
 
   .mono-input {

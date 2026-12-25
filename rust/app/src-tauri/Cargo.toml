@@ -23,6 +23,7 @@ deckhand-core = { path = "../../crates/deckhand-core" }
 deckhand-host = { path = "../../crates/deckhand-host" }
 deckhand-win = { path = "../../crates/deckhand-win" }
 tauri-plugin-single-instance = "2"
+base64 = "0.22"
 tokio = { version = "1", features = ["net", "time", "io-util"] }
 
 [dev-dependencies]

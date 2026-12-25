@@ -19,6 +19,7 @@ import type {
   SceneStep,
 } from "$lib/api/types";
 import { t, type MessageKey } from "$lib/i18n/index.svelte";
+import { systemTargetInfo } from "$lib/launcher/system-targets";
 import { isSystemWidgetTitle, SYSTEM_PAGE_KEYS } from "$lib/i18n/system-names";
 
 export const MIN_COLUMNS = 2;
@@ -539,7 +540,7 @@ export function resolveWidgetTitle(
   return trimmed;
 }
 
-/** Validate a launch target: absolute Windows path or http/https/ms-settings URL (<= 2048 chars). */
+/** Validate a launch target: absolute path, http/https/ms-settings URL or shell:AppsFolder app (<= 2048 chars). */
 export function isValidLaunchTarget(raw: string | null | undefined): boolean {
   if (!raw) return false;
   const trimmed = raw.trim();
@@ -555,6 +556,16 @@ export function isValidLaunchTarget(raw: string | null | undefined): boolean {
   if (/^ms-settings:[a-z0-9._:/?&=-]*$/i.test(trimmed)) {
     return true;
   }
+  const appId = appsFolderId(trimmed);
+  if (appId !== null) {
+    // Mirrors deckhand-core: AUMIDs, known-folder paths or absolute paths, no traversal.
+    return (
+      appId.length > 0 &&
+      appId.trim() === appId &&
+      !/[*?<>|"\u0000-\u001f\u007f]/.test(appId) &&
+      !appId.split(/[\\/]/).includes("..")
+    );
+  }
   // Windows drive-letter absolute path (C:\... or C:/...) or UNC path (\\server\share)
   if (/^[a-zA-Z]:[\\/][^<>:"|?*\r\n]+$/.test(trimmed)) {
     return true;
@@ -565,10 +576,21 @@ export function isValidLaunchTarget(raw: string | null | undefined): boolean {
   return false;
 }
 
+const APPS_FOLDER_PREFIX = "shell:appsfolder\\";
+
+/** The app id of a `shell:AppsFolder\<id>` target, or null for other targets. */
+export function appsFolderId(target: string): string | null {
+  return target.slice(0, APPS_FOLDER_PREFIX.length).toLowerCase() === APPS_FOLDER_PREFIX
+    ? target.slice(APPS_FOLDER_PREFIX.length)
+    : null;
+}
+
 export function launchTargetShortName(target: string | null | undefined): string {
   if (!target) return t("controls.launch.default");
   const trimmed = target.trim();
   if (!trimmed) return t("controls.launch.default");
+  const known = systemTargetInfo(trimmed);
+  if (known) return known.name;
   if (/^ms-settings:/i.test(trimmed)) {
     const seg = trimmed.slice("ms-settings:".length).split(/[/?#]/)[0];
     return seg
@@ -581,6 +603,12 @@ export function launchTargetShortName(target: string | null | undefined): string
     } catch {
       return t("controls.launch.web");
     }
+  }
+  const appId = appsFolderId(trimmed);
+  if (appId !== null && !/[\\/]/.test(appId)) {
+    // Packaged app ids look like Publisher.AppName_hash!App; keep the AppName part.
+    const family = appId.split("!")[0].split("_")[0];
+    return family.split(".").filter(Boolean).pop() || t("controls.launch.default");
   }
   const parts = trimmed.split(/[\\/]+/).filter(Boolean);
   const leaf = parts[parts.length - 1] ?? trimmed;
