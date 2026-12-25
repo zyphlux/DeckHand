@@ -3,6 +3,26 @@ use std::{fs, time::Duration};
 use tauri::async_runtime::block_on;
 
 #[test]
+fn ui_settings_payload_resolves_without_persisting_language() {
+    let temp = tempfile::tempdir().unwrap();
+    let settings = UiSettings {
+        theme: Some("light".into()),
+        ..Default::default()
+    };
+    settings.save(temp.path()).unwrap();
+    let view = UiSettingsView::from(UiSettings::load(temp.path()));
+    assert!(matches!(view.effective_language, "zh-CN" | "en"));
+    assert_eq!(
+        serde_json::to_value(&view).unwrap(),
+        serde_json::json!({
+            "Version": 1, "Language": null, "Theme": "light",
+            "EffectiveLanguage": view.effective_language
+        })
+    );
+    assert_eq!(UiSettings::load(temp.path()), settings);
+}
+
+#[test]
 fn deck_round_trip_and_corruption_lock() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("deck.json");
@@ -54,6 +74,14 @@ fn simulated_pipe() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
             let deck = Arc::new(Mutex::new(DeckStore::new(data_dir().unwrap())));
+            let preferences = UiSettings {
+                language: Some("zh-CN".into()),
+                ..Default::default()
+            };
+            preferences.save(&data_dir().unwrap()).unwrap();
+            let loaded = ui_settings_load().await;
+            assert_eq!(loaded.settings, preferences);
+            assert_eq!(loaded.effective_language, "zh-CN");
             let profile = load_profile(&deck).await.unwrap();
             assert!(
                 profile.pages[0]
