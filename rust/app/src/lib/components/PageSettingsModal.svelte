@@ -9,10 +9,12 @@
     pages: DeckPage[];
     defaultColumns: number;
     homePageId: string;
+    flyoutPageId?: string | null;
     onApply: (patch: {
       name: string;
       columns: number;
       setAsHome: boolean;
+      useAsFlyout: boolean;
     }) => string | null;
     onAddPage: () => void;
     onReorderPage: (pageId: string, delta: -1 | 1) => void;
@@ -26,6 +28,7 @@
     pages,
     defaultColumns,
     homePageId,
+    flyoutPageId = null,
     onApply,
     onAddPage,
     onReorderPage,
@@ -42,6 +45,7 @@
   let name = $state("");
   let cols = $state(4);
   let setAsHome = $state(false);
+  let useAsFlyout = $state(false);
   let errorText = $state("");
 
   const canDelete = $derived(pages.length > 1);
@@ -50,6 +54,7 @@
     name = page.Name;
     cols = page.Columns ?? defaultColumns;
     setAsHome = page.Id === homePageId;
+    useAsFlyout = Boolean(flyoutPageId && page.Id === flyoutPageId);
     errorText = "";
   });
 
@@ -64,6 +69,7 @@
       name: trimmed,
       columns: cols,
       setAsHome,
+      useAsFlyout,
     });
     if (err) {
       errorText = err;
@@ -139,6 +145,17 @@
         <span class="switch" data-checked={setAsHome} aria-hidden="true"></span>
       </button>
 
+      <button
+        type="button"
+        class="home-toggle"
+        role="switch"
+        aria-checked={useAsFlyout}
+        onclick={() => (useAsFlyout = !useAsFlyout)}
+      >
+        <span>{t("pageSettings.useAsFlyout")}</span>
+        <span class="switch" data-checked={useAsFlyout} aria-hidden="true"></span>
+      </button>
+
       {#if errorText}
         <p class="form-error" role="alert">{errorText}</p>
       {/if}
@@ -173,6 +190,9 @@
               <span class="page-row__name">{p.Name}</span>
               {#if p.Id === homePageId}
                 <span class="home-badge">{t("pageSettings.homeBadge")}</span>
+              {/if}
+              {#if flyoutPageId && p.Id === flyoutPageId}
+                <span class="flyout-badge">{t("pageSettings.flyoutBadge")}</span>
               {/if}
             </button>
 
@@ -413,6 +433,16 @@
     border-radius: 4px;
     background: var(--accent-tint);
     color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .flyout-badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--sage-tint);
+    color: var(--sage);
     flex-shrink: 0;
   }
 

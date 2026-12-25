@@ -108,6 +108,7 @@ const HOST_MESSAGES_EN: Record<string, string> = {
   "模块内容或尺寸无效。": "Invalid control content or size.",
   "模块位置重叠，请移动到空白位置。": "Controls overlap — move to an empty slot.",
   "默认主页不存在。": "Home page does not exist.",
+  "托盘快捷面板页面不存在。": "Tray panel page does not exist.",
   "页面不存在": "Page does not exist",
   "主页配置损坏，已保留原文件；请备份并移开 deck.json 后再保存。":
     "Deck config is corrupted and preserved. Back up and move deck.json before saving.",

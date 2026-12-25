@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { DeckWidget, DeviceState, MetricsSnapshot } from "$lib/api/types";
-  import { getKindMeta } from "$lib/deck/rules";
+  import type { DeckProfile, DeckWidget, DeviceState, MetricsSnapshot } from "$lib/api/types";
+  import { getKindMeta, type StackedPlacement } from "$lib/deck/rules";
   import SliderControl from "./SliderControl.svelte";
   import ToggleControl from "./ToggleControl.svelte";
   import ButtonControl from "./ButtonControl.svelte";
@@ -12,6 +12,8 @@
 
   interface Props {
     widget: DeckWidget;
+    profile?: DeckProfile | null;
+    stackedPlacement?: StackedPlacement | null;
     devices: DeviceState;
     metrics: MetricsSnapshot | null;
     metricsError: string | null;
@@ -25,6 +27,8 @@
 
   let {
     widget,
+    profile = null,
+    stackedPlacement = null,
     devices,
     metrics,
     metricsError,
@@ -40,20 +44,82 @@
 </script>
 
 {#if renderType === "slider"}
-  <SliderControl {widget} {devices} {editing} {selected} {onSelect} {onStartMove} {onStartResize} />
+  <SliderControl
+    {widget}
+    {profile}
+    {stackedPlacement}
+    {devices}
+    {editing}
+    {selected}
+    {onSelect}
+    {onStartMove}
+    {onStartResize}
+  />
 {:else if renderType === "toggle"}
-  <ToggleControl {widget} {devices} {editing} {selected} {onSelect} {onStartMove} {onStartResize} />
+  <ToggleControl
+    {widget}
+    {profile}
+    {stackedPlacement}
+    {devices}
+    {editing}
+    {selected}
+    {onSelect}
+    {onStartMove}
+    {onStartResize}
+  />
 {:else if renderType === "button"}
-  <ButtonControl {widget} {devices} {editing} {selected} {onSelect} {onStartMove} {onStartResize} />
+  <ButtonControl
+    {widget}
+    {profile}
+    {stackedPlacement}
+    {devices}
+    {editing}
+    {selected}
+    {onSelect}
+    {onStartMove}
+    {onStartResize}
+  />
 {:else if renderType === "picker"}
-  <PickerControl {widget} {devices} {editing} {selected} {onSelect} {onStartMove} {onStartResize} />
+  <PickerControl
+    {widget}
+    {profile}
+    {stackedPlacement}
+    {devices}
+    {editing}
+    {selected}
+    {onSelect}
+    {onStartMove}
+    {onStartResize}
+  />
 {:else if renderType === "media"}
-  <MediaControl {widget} {devices} {editing} {selected} {onSelect} {onStartMove} {onStartResize} />
+  <MediaControl
+    {widget}
+    {profile}
+    {stackedPlacement}
+    {devices}
+    {editing}
+    {selected}
+    {onSelect}
+    {onStartMove}
+    {onStartResize}
+  />
 {:else if renderType === "mixer"}
-  <MixerControl {widget} {devices} {editing} {selected} {onSelect} {onStartMove} {onStartResize} />
+  <MixerControl
+    {widget}
+    {profile}
+    {stackedPlacement}
+    {devices}
+    {editing}
+    {selected}
+    {onSelect}
+    {onStartMove}
+    {onStartResize}
+  />
 {:else if renderType === "stat"}
   <StatControl
     {widget}
+    {profile}
+    {stackedPlacement}
     {metrics}
     {metricsError}
     {now}
@@ -64,5 +130,14 @@
     {onStartResize}
   />
 {:else}
-  <NoteControl {widget} {editing} {selected} {onSelect} {onStartMove} {onStartResize} />
+  <NoteControl
+    {widget}
+    {profile}
+    {stackedPlacement}
+    {editing}
+    {selected}
+    {onSelect}
+    {onStartMove}
+    {onStartResize}
+  />
 {/if}

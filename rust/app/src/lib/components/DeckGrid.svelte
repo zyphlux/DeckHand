@@ -1,12 +1,14 @@
 <script lang="ts">
   import type {
     DeckPage,
+    DeckProfile,
     DeckWidget,
     DeviceState,
     MetricsSnapshot,
   } from "$lib/api/types";
   import {
     canPlaceWidget,
+    computeStackedLayout,
     isDeckKind,
     MAX_ROWS,
     MAX_WIDGET_HEIGHT,
@@ -16,6 +18,7 @@
 
   interface Props {
     page: DeckPage;
+    profile?: DeckProfile | null;
     columns: number;
     devices: DeviceState;
     metrics: MetricsSnapshot | null;
@@ -34,6 +37,7 @@
 
   let {
     page,
+    profile = null,
     columns,
     devices,
     metrics,
@@ -52,6 +56,7 @@
 
   const ROW_HEIGHT = 64;
   const GAP = 8;
+  const MIN_COL_WIDTH = 84;
 
   interface DragPreview {
     mode: "move" | "resize";
@@ -69,13 +74,41 @@
   }
 
   let gridEl: HTMLDivElement | undefined = $state();
+  let gridWidth = $state(0);
   let drag = $state<DragPreview | null>(null);
   let dragOverActive = $state(false);
 
-  const wideColumns = $derived(columns > 4);
+  $effect(() => {
+    const el = gridEl;
+    if (!el) return;
+    gridWidth = el.clientWidth;
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? el.clientWidth;
+      if (w > 0) gridWidth = w;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+
+  // Stacked single-column layout: always in flyout, and in any window whenever
+  // a column would be narrower than 84 px (spec §7).
+  const stacked = $derived(
+    flyout ||
+      (gridWidth > 0 &&
+        (gridWidth - GAP * (columns - 1)) / Math.max(1, columns) < MIN_COL_WIDTH)
+  );
+
+  const stackedLayout = $derived(
+    stacked ? computeStackedLayout(page.Widgets) : null
+  );
+
+  const renderedWidgets = $derived(
+    stackedLayout ? stackedLayout.ordered : page.Widgets
+  );
 
   const editSlots = $derived.by(() => {
-    if (!editing) return [] as Array<{ x: number; y: number }>;
+    if (!editing || stacked) return [] as Array<{ x: number; y: number }>;
     const maxRow = Math.max(5, ...page.Widgets.map((w) => w.Y + w.Height)) + 1;
     const occupied = new Set<string>();
     for (const w of page.Widgets) {
@@ -118,8 +151,7 @@
   }
 
   function beginDrag(mode: "move" | "resize", widget: DeckWidget, e: PointerEvent): void {
-    if (!editing) return;
-    if (wideColumns && typeof window !== "undefined" && window.innerWidth <= 440) return;
+    if (!editing || stacked) return;
 
     const { cellW, cellH } = measureCell(widget);
     drag = {
@@ -244,6 +276,11 @@
       "";
     if (!isDeckKind(kind)) return;
 
+    if (stacked) {
+      onDropKind?.(kind, 0, 0);
+      return;
+    }
+
     const rect = gridEl.getBoundingClientRect();
     const cellW = (rect.width + GAP) / Math.max(1, columns);
     const cellH = ROW_HEIGHT + GAP;
@@ -274,13 +311,13 @@
       {
         "is-editing": editing,
         "is-flyout": flyout,
-        "is-wide-cols": wideColumns,
+        "is-stacked": stacked,
         "is-drag-over": dragOverActive,
         "is-flipping-next": flipDir === "next",
         "is-flipping-prev": flipDir === "prev",
       },
     ]}
-    style="--deck-cols: {columns}"
+    style="--deck-cols: {stacked ? 4 : columns}"
     role="region"
     aria-label={t("header.panelAria")}
     ondragover={handleDragOver}
@@ -307,9 +344,11 @@
       </div>
     {/if}
 
-    {#each page.Widgets as widget (widget.Id)}
+    {#each renderedWidgets as widget (widget.Id)}
       <ControlRenderer
         {widget}
+        {profile}
+        stackedPlacement={stackedLayout?.placements.get(widget.Id) ?? null}
         {devices}
         {metrics}
         {metricsError}
@@ -454,32 +493,5 @@
     font-size: var(--type-caption);
     color: var(--text-muted);
     line-height: 1.45;
-  }
-
-  /* Prevent horizontal overflow on 5–8 column pages inside 356px flyout or 360px window */
-  .deck-grid.is-flyout.is-wide-cols {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-auto-flow: dense;
-  }
-
-  .deck-grid.is-flyout.is-wide-cols :global(.ctrl) {
-    grid-column: auto / span var(--narrow-span, 1) !important;
-    grid-row: auto / span var(--row-span, 1) !important;
-  }
-
-  @media (max-width: 440px) {
-    .deck-grid.is-wide-cols {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      grid-auto-flow: dense;
-    }
-
-    .deck-grid.is-wide-cols :global(.ctrl) {
-      grid-column: auto / span var(--narrow-span, 1) !important;
-      grid-row: auto / span var(--row-span, 1) !important;
-    }
-
-    .deck-grid.is-wide-cols .edit-slot {
-      display: none;
-    }
   }
 </style>

@@ -13,6 +13,7 @@ import type {
   DeviceState,
   DisplayItem,
   PresetCommand,
+  ResolvedAccent,
   SavedAction,
   SavedScene,
   SceneStep,
@@ -87,7 +88,7 @@ export interface KindMeta {
   archetype: TileArchetype;
   defaultW: number;
   defaultH: number;
-  accent: DeckAccent;
+  accent: ResolvedAccent;
 }
 
 export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
@@ -159,7 +160,7 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     archetype: "fader",
     defaultW: 4,
     defaultH: 1,
-    accent: "violet",
+    accent: "blue",
   },
   mixer: {
     labelKey: "kinds.mixer.label",
@@ -169,7 +170,7 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     archetype: "fader",
     defaultW: 4,
     defaultH: 3,
-    accent: "violet",
+    accent: "blue",
   },
   "display-brightness": {
     labelKey: "kinds.display-brightness.label",
@@ -229,7 +230,7 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     archetype: "button",
     defaultW: 1,
     defaultH: 1,
-    accent: "mint",
+    accent: "violet",
   },
   bluetooth: {
     labelKey: "kinds.bluetooth.label",
@@ -249,7 +250,7 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     archetype: "button",
     defaultW: 1,
     defaultH: 1,
-    accent: "amber",
+    accent: "violet",
   },
   "screen-off": {
     labelKey: "kinds.screen-off.label",
@@ -259,7 +260,7 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     archetype: "button",
     defaultW: 1,
     defaultH: 1,
-    accent: "amber",
+    accent: "violet",
   },
   performance: {
     labelKey: "kinds.performance.label",
@@ -269,7 +270,7 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     archetype: "readout",
     defaultW: 2,
     defaultH: 1,
-    accent: "mint",
+    accent: "neutral",
   },
   clock: {
     labelKey: "kinds.clock.label",
@@ -279,7 +280,7 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     archetype: "readout",
     defaultW: 1,
     defaultH: 1,
-    accent: "blue",
+    accent: "neutral",
   },
   scene: {
     labelKey: "kinds.scene.label",
@@ -299,7 +300,7 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     archetype: "button",
     defaultW: 1,
     defaultH: 1,
-    accent: "blue",
+    accent: "violet",
   },
   preset: {
     labelKey: "kinds.preset.label",
@@ -319,7 +320,7 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     archetype: "button",
     defaultW: 1,
     defaultH: 1,
-    accent: "blue",
+    accent: "violet",
   },
   note: {
     labelKey: "kinds.note.label",
@@ -329,7 +330,7 @@ export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
     archetype: "readout",
     defaultW: 2,
     defaultH: 1,
-    accent: "amber",
+    accent: "neutral",
   },
 };
 
@@ -376,19 +377,19 @@ export const PRESET_COMMANDS: readonly PresetCommandOption[] = [
 const VALID_PRESET_COMMANDS = new Set<string>(PRESET_COMMANDS.map((p) => p.command));
 
 export interface AccentOption {
-  key: DeckAccent;
+  key: Exclude<DeckAccent, "auto">;
   labelKey: MessageKey;
   cssVar: string;
 }
 
 export const ACCENT_OPTIONS: readonly AccentOption[] = [
-  { key: "blue", labelKey: "accents.blue", cssVar: "var(--tile-blue)" },
   { key: "mint", labelKey: "accents.mint", cssVar: "var(--tile-mint)" },
+  { key: "blue", labelKey: "accents.blue", cssVar: "var(--tile-blue)" },
   { key: "violet", labelKey: "accents.violet", cssVar: "var(--tile-violet)" },
   { key: "amber", labelKey: "accents.amber", cssVar: "var(--tile-amber)" },
 ] as const;
 
-const VALID_ACCENTS = new Set<string>(["mint", "blue", "violet", "amber"]);
+const VALID_ACCENTS = new Set<string>(["auto", "mint", "blue", "violet", "amber"]);
 const VALID_KINDS = new Set<string>(DECK_KINDS);
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -399,6 +400,78 @@ export function getKindMeta(kind: string): KindMeta {
     return KIND_META[kind as DeckWidgetKind];
   }
   return KIND_META.note;
+}
+
+/** Default semantic accent for a widget kind per spec §6. */
+export function kindAccent(kind: string): ResolvedAccent {
+  return getKindMeta(kind).accent;
+}
+
+/** CSS custom property for rendering a resolved accent dot/swatch. */
+export function accentCssVar(resolved: ResolvedAccent): string {
+  switch (resolved) {
+    case "blue":
+      return "var(--tile-blue)";
+    case "mint":
+      return "var(--tile-mint)";
+    case "amber":
+      return "var(--tile-amber)";
+    case "violet":
+      return "var(--tile-violet)";
+    case "neutral":
+      return "var(--text-muted)";
+  }
+}
+
+/**
+ * Legacy C# decks wrote "mint" on every widget. Detect when every widget in a
+ * loaded profile is "mint" so the UI treats them as "auto".
+ */
+export function isLegacyAllMint(profile: DeckProfile | null | undefined): boolean {
+  if (!profile) return false;
+  let count = 0;
+  for (const page of profile.Pages) {
+    for (const w of page.Widgets) {
+      count += 1;
+      if (w.Accent !== "mint") return false;
+    }
+  }
+  return count > 0;
+}
+
+/** Clone a profile and migrate legacy all-mint accents to "auto". */
+export function normalizeLegacyAccents(profile: DeckProfile): DeckProfile {
+  const copy = cloneProfile(profile);
+  if (!isLegacyAllMint(copy)) return copy;
+  for (const page of copy.Pages) {
+    for (const w of page.Widgets) {
+      w.Accent = "auto";
+    }
+  }
+  return copy;
+}
+
+/**
+ * Resolve the effective accent colour for a widget, implementing spec §6:
+ * - "auto" uses the kind colour table.
+ * - Legacy all-mint profiles are treated as "auto".
+ * - An explicit colour chosen in the inspector always wins.
+ */
+export function accentOf(
+  widget: Pick<DeckWidget, "Kind" | "Accent">,
+  profile?: DeckProfile | null
+): ResolvedAccent {
+  const raw = widget.Accent;
+  if (!raw || raw === "auto") {
+    return kindAccent(widget.Kind);
+  }
+  if (raw === "mint" && isLegacyAllMint(profile)) {
+    return kindAccent(widget.Kind);
+  }
+  if (raw === "blue" || raw === "mint" || raw === "amber" || raw === "violet") {
+    return raw;
+  }
+  return kindAccent(widget.Kind);
 }
 
 export function getKindLabel(kind: string): string {
@@ -768,11 +841,162 @@ export function validateDeck(profile: DeckProfile): string | null {
     return t("validation.missingHome");
   }
 
+  if (
+    profile.FlyoutPageId !== undefined &&
+    profile.FlyoutPageId !== null &&
+    profile.FlyoutPageId !== ""
+  ) {
+    if (!profile.Pages.some((p) => p.Id === profile.FlyoutPageId)) {
+      return t("validation.missingFlyout");
+    }
+  }
+
   return null;
 }
 
 export function cloneProfile(profile: DeckProfile): DeckProfile {
   return JSON.parse(JSON.stringify(profile)) as DeckProfile;
+}
+
+/** Omit null/empty FlyoutPageId and strip default optional widget fields before saving. */
+export function cleanProfile(profile: DeckProfile): DeckProfile {
+  const copy = cloneProfile(profile);
+  copy.Pages = copy.Pages.map((p) => ({
+    ...p,
+    Widgets: p.Widgets.map((w) => cleanWidget(w)),
+  }));
+  if (!copy.FlyoutPageId) {
+    delete copy.FlyoutPageId;
+  }
+  return copy;
+}
+
+const DEFAULT_FLYOUT_KINDS: readonly DeckWidgetKind[] = [
+  "output-volume",
+  "output-picker",
+  "input-volume",
+  "media",
+];
+
+/**
+ * Built-in read-only flyout page shown when DeckProfile.FlyoutPageId is null
+ * (legacy decks). Uses deterministic IDs so slider state stays stable.
+ */
+export const BUILTIN_FLYOUT_PAGE: DeckPage = {
+  Id: "00000000-0000-4000-8000-00000000f100",
+  Name: "托盘",
+  Position: 99,
+  Columns: 4,
+  Widgets: DEFAULT_FLYOUT_KINDS.map((kind, i) => ({
+    Id: `00000000-0000-4000-8000-00000000f10${i + 1}`,
+    Kind: kind,
+    Title: "",
+    X: 0,
+    Y: i,
+    Width: 4,
+    Height: 1,
+    Target: null,
+    Text: null,
+    Accent: "auto",
+  })),
+};
+
+/** Create a new editable 托盘 page pre-filled with the 4 default flyout controls. */
+export function createFlyoutDraftPage(profile: DeckProfile): DeckPage {
+  const usedPositions = new Set(profile.Pages.map((p) => p.Position));
+  let position =
+    profile.Pages.length > 0 ? Math.max(...profile.Pages.map((p) => p.Position)) + 1 : 0;
+  if (position > 99 || usedPositions.has(position)) {
+    position = 0;
+    while (usedPositions.has(position) && position < 99) {
+      position += 1;
+    }
+  }
+  return {
+    Id: newUuid(),
+    Name: t("flyout.defaultPageName"),
+    Position: position,
+    Columns: 4,
+    Widgets: DEFAULT_FLYOUT_KINDS.map((kind, i) => ({
+      Id: newUuid(),
+      Kind: kind,
+      Title: "",
+      X: 0,
+      Y: i,
+      Width: 4,
+      Height: 1,
+      Target: null,
+      Text: null,
+      Accent: "auto",
+    })),
+  };
+}
+
+export interface StackedPlacement {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Stacked single-column layout (4 virtual sub-columns) used by the tray flyout
+ * and as a general fallback whenever a grid column would be under 84 px.
+ * Ordered by (Y, X): sliders, pickers, media, mixer, note and performance take
+ * full-width rows; 1×1 toggles, buttons and clock pack 4 per row.
+ */
+export function computeStackedLayout(
+  widgets: readonly DeckWidget[]
+): { ordered: DeckWidget[]; placements: Map<string, StackedPlacement> } {
+  const STACK_COLS = 4;
+  const ordered = [...widgets].sort((a, b) => a.Y - b.Y || a.X - b.X);
+  const placements = new Map<string, StackedPlacement>();
+
+  let curY = 0;
+  let curX = 0;
+
+  for (const w of ordered) {
+    const meta = getKindMeta(w.Kind);
+    let width: number;
+    let height: number;
+
+    if (
+      meta.renderType === "slider" ||
+      meta.renderType === "picker" ||
+      meta.renderType === "media" ||
+      w.Kind === "performance"
+    ) {
+      width = STACK_COLS;
+      height = 1;
+    } else if (meta.renderType === "mixer" || meta.renderType === "note") {
+      width = STACK_COLS;
+      height = Math.max(1, Math.min(MAX_WIDGET_HEIGHT, w.Height));
+    } else {
+      // toggle, button, clock: pack 4 per row
+      width = 1;
+      height = 1;
+    }
+
+    if (curX > 0 && curX + width > STACK_COLS) {
+      curY += 1;
+      curX = 0;
+    }
+
+    placements.set(w.Id, { x: curX, y: curY, width, height });
+
+    if (width >= STACK_COLS) {
+      curY += height;
+      curX = 0;
+    } else {
+      curX += width;
+      if (curX >= STACK_COLS) {
+        curY += 1;
+        curX = 0;
+      }
+    }
+  }
+
+  return { ordered, placements };
 }
 
 /** Immutable append/replace of a widget by ID with full validation. */

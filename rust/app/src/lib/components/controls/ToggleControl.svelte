@@ -1,11 +1,12 @@
 <script lang="ts">
-  import type { DeckWidget, DeviceState } from "$lib/api/types";
+  import type { DeckProfile, DeckWidget, DeviceState } from "$lib/api/types";
   import {
     cycleSet,
     isDisplayHdrSupported,
     nextInCycle,
     resolveWidgetTitle,
     shortName,
+    type StackedPlacement,
   } from "$lib/deck/rules";
   import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
@@ -14,6 +15,8 @@
 
   interface Props {
     widget: DeckWidget;
+    profile?: DeckProfile | null;
+    stackedPlacement?: StackedPlacement | null;
     devices: DeviceState;
     editing: boolean;
     selected: boolean;
@@ -24,6 +27,8 @@
 
   let {
     widget,
+    profile = null,
+    stackedPlacement = null,
     devices,
     editing,
     selected,
@@ -146,7 +151,9 @@
   });
 
   const showLabel = $derived(widget.ShowLabel !== false);
-  const wideRow = $derived(widget.Width >= 2 && widget.Height === 1);
+  const effectiveWidth = $derived(stackedPlacement ? stackedPlacement.width : widget.Width);
+  const effectiveHeight = $derived(stackedPlacement ? stackedPlacement.height : widget.Height);
+  const wideRow = $derived(effectiveWidth >= 2 && effectiveHeight === 1);
 
   async function handleToggle(): Promise<void> {
     if (model.disabled || busy) return;
@@ -166,6 +173,8 @@
 
 <ControlFrame
   {widget}
+  {profile}
+  {stackedPlacement}
   {editing}
   {selected}
   interactive={true}

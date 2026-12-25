@@ -1,9 +1,10 @@
 <script lang="ts">
-  import type { DeckWidget, DeviceState } from "$lib/api/types";
+  import type { DeckProfile, DeckWidget, DeviceState } from "$lib/api/types";
   import {
     displayBrightnessPercent,
     resolveWidgetTitle,
     shortName,
+    type StackedPlacement,
   } from "$lib/deck/rules";
   import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
@@ -12,6 +13,8 @@
 
   interface Props {
     widget: DeckWidget;
+    profile?: DeckProfile | null;
+    stackedPlacement?: StackedPlacement | null;
     devices: DeviceState;
     editing: boolean;
     selected: boolean;
@@ -22,6 +25,8 @@
 
   let {
     widget,
+    profile = null,
+    stackedPlacement = null,
     devices,
     editing,
     selected,
@@ -357,6 +362,8 @@
 
 <ControlFrame
   {widget}
+  {profile}
+  {stackedPlacement}
   {editing}
   {selected}
   muted={model.muted}

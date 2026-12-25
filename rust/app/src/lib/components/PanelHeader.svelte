@@ -16,6 +16,7 @@
     editing: boolean;
     saving?: boolean;
     flyout?: boolean;
+    flyoutTitle?: string;
     onSelectPage: (id: string, dir: "next" | "prev" | null) => void;
     onEnterEdit?: () => void;
     onCancelEdit?: () => void;
@@ -34,6 +35,7 @@
     editing,
     saving = false,
     flyout = false,
+    flyoutTitle = "",
     onSelectPage,
     onEnterEdit,
     onCancelEdit,
@@ -111,13 +113,14 @@
 
 <header class={["panel-header", { "is-editing": editing }]}>
   <div class="header-left">
-    {#if pages.length > 0}
+    {#if flyout}
+      <span class="flyout-title">{flyoutTitle || t("flyout.defaultPageName")}</span>
+    {:else if pages.length > 0}
       <PageTabs
         {pages}
         {activePageId}
         {homePageId}
         {editing}
-        dotsOnly={flyout}
         {onSelectPage}
         {onAddPage}
         {onOpenPageSettings}
@@ -306,6 +309,17 @@
     display: flex;
     align-items: center;
     flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .flyout-title {
+    font-size: var(--type-body);
+    font-weight: 600;
+    color: var(--text-primary);
+    padding: 0 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     min-width: 0;
   }
 

@@ -107,6 +107,7 @@ export const en = {
     presetValue: "Preset value must be between 0 and 100.",
     overlap: "Controls overlap — move to an empty slot.",
     missingHome: "Home page does not exist.",
+    missingFlyout: "Tray panel page does not exist.",
     missingPage: "Page does not exist",
     compactOverflow: "Too many controls to fit within the 24-row limit.",
   },
@@ -237,10 +238,12 @@ export const en = {
   },
 
   accents: {
+    auto: "Auto",
     blue: "Blue",
     mint: "Mint",
     violet: "Violet",
     amber: "Amber",
+    neutral: "Neutral",
   },
 
   icons: {
@@ -309,6 +312,7 @@ export const en = {
     autoIconTitle: "Default icon",
     autoIconHint: "Uses default control icon",
     accent: "Accent",
+    autoAccentTitle: "Auto ({color})",
     showLabel: "Show label",
     showValue: "Show value",
     sizeLabel: "Size ({w}×{h})",
@@ -337,14 +341,21 @@ export const en = {
     columnsAria: "Grid columns",
     columnsHint: "Make sure no controls extend past the right edge before reducing columns.",
     setAsHome: "Set as home page",
+    useAsFlyout: "Use as tray panel",
     deletePage: "Delete page",
     allPagesOrder: "Page order",
     newPage: "New page",
     homeBadge: "Home",
+    flyoutBadge: "Tray",
     moveEarlier: "Move earlier",
     moveLater: "Move later",
     moveEarlierNamed: "Move {name} earlier",
     moveLaterNamed: "Move {name} later",
+  },
+
+  flyout: {
+    defaultPageName: "Tray",
+    customizeHint: "Customize tray panel",
   },
 
   controls: {

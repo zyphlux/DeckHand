@@ -1,11 +1,13 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { DeckWidget } from "$lib/api/types";
-  import { getKindLabel, getKindMeta } from "$lib/deck/rules";
+  import type { DeckProfile, DeckWidget } from "$lib/api/types";
+  import { accentOf, getKindLabel, type StackedPlacement } from "$lib/deck/rules";
   import { t } from "$lib/i18n/index.svelte";
 
   interface Props {
     widget: DeckWidget;
+    profile?: DeckProfile | null;
+    stackedPlacement?: StackedPlacement | null;
     editing: boolean;
     selected: boolean;
     /** Filled accent surface for "on" states (toggles). */
@@ -28,6 +30,8 @@
 
   let {
     widget,
+    profile = null,
+    stackedPlacement = null,
     editing,
     selected,
     active = false,
@@ -45,18 +49,13 @@
     children,
   }: Props = $props();
 
-  const meta = $derived(getKindMeta(widget.Kind));
-  const accent = $derived(widget.Accent || meta.accent);
-  const fullRowNarrow = $derived(
-    meta.renderType === "slider" ||
-      meta.renderType === "picker" ||
-      meta.renderType === "media" ||
-      meta.renderType === "mixer" ||
-      meta.renderType === "note"
-  );
-  const narrowSpan = $derived(fullRowNarrow ? 4 : Math.min(4, widget.Width));
+  const accent = $derived(accentOf(widget, profile));
+  const col = $derived(stackedPlacement ? stackedPlacement.x : widget.X);
+  const row = $derived(stackedPlacement ? stackedPlacement.y : widget.Y);
+  const width = $derived(stackedPlacement ? stackedPlacement.width : widget.Width);
+  const height = $derived(stackedPlacement ? stackedPlacement.height : widget.Height);
   const gridStyle = $derived(
-    `grid-column: ${widget.X + 1} / span ${widget.Width}; grid-row: ${widget.Y + 1} / span ${widget.Height}; --narrow-span: ${narrowSpan}; --row-span: ${widget.Height};`
+    `grid-column: ${col + 1} / span ${width}; grid-row: ${row + 1} / span ${height};`
   );
 
   function handleEditClick(): void {
@@ -93,6 +92,7 @@
         "is-selected": selected,
         "is-active": active,
         "is-muted": muted,
+        "is-stacked": Boolean(stackedPlacement),
       },
     ]}
     style={gridStyle}
@@ -112,14 +112,16 @@
       {@render children()}
     </div>
 
-    <div
-      class="ctrl__resize-zone"
-      title={t("deck.dragResizeTitle")}
-      aria-hidden="true"
-      onpointerdown={handleResizePointerDown}
-    >
-      <span class="ctrl__resize-handle"></span>
-    </div>
+    {#if !stackedPlacement}
+      <div
+        class="ctrl__resize-zone"
+        title={t("deck.dragResizeTitle")}
+        aria-hidden="true"
+        onpointerdown={handleResizePointerDown}
+      >
+        <span class="ctrl__resize-handle"></span>
+      </div>
+    {/if}
   </div>
 {:else if interactive}
   <button
@@ -214,6 +216,13 @@
     --ctrl-on: var(--tile-violet-on);
   }
 
+  .ctrl[data-accent="neutral"] {
+    --ctrl-accent: var(--text-muted);
+    --ctrl-tint: transparent;
+    --ctrl-solid: var(--bg-raised);
+    --ctrl-on: var(--text-primary);
+  }
+
   /* One solid accent fill for "on" */
   .ctrl.is-active {
     background: var(--ctrl-solid);
@@ -275,6 +284,11 @@
 
   .ctrl.is-editing:active {
     cursor: grabbing;
+  }
+
+  .ctrl.is-editing.is-stacked {
+    cursor: pointer;
+    touch-action: auto;
   }
 
   .ctrl.is-editing:hover {

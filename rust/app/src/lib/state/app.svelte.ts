@@ -12,12 +12,13 @@ import type {
   UiThemeSetting,
 } from "$lib/api/types";
 import {
+  cleanProfile,
   columnsOf,
   defaultSizeForKind,
   findSpace,
   getKindLabel,
-  getKindMeta,
   newUuid,
+  normalizeLegacyAccents,
   updateWidget,
 } from "$lib/deck/rules";
 import {
@@ -245,16 +246,17 @@ class AppStore {
 
   async saveDeck(profile: DeckProfile): Promise<void> {
     const client = getClient();
+    const prepared = cleanProfile(normalizeLegacyAccents(profile));
     try {
-      await client.saveDeck(profile);
+      await client.saveDeck(prepared);
     } catch (err) {
       throw new Error(
         err instanceof Error ? hostError(null, err.message) : t("deck.saveFailed")
       );
     }
-    this.deck = profile;
-    if (!profile.Pages.some((p) => p.Id === this.activePageId)) {
-      this.activePageId = profile.HomePageId;
+    this.deck = prepared;
+    if (!prepared.Pages.some((p) => p.Id === this.activePageId)) {
+      this.activePageId = prepared.HomePageId;
     }
   }
 
@@ -320,14 +322,14 @@ class AppStore {
       this.showToast(t("deck.notLoaded"), true);
       return;
     }
+    const base = normalizeLegacyAccents(profile);
     const page =
-      profile.Pages.find((p) => p.Id === this.activePageId) ??
-      profile.Pages.find((p) => p.Id === profile.HomePageId) ??
-      profile.Pages[0];
+      base.Pages.find((p) => p.Id === this.activePageId) ??
+      base.Pages.find((p) => p.Id === base.HomePageId) ??
+      base.Pages[0];
     if (!page) return;
 
-    const cols = columnsOf(profile, page);
-    const meta = getKindMeta(kind);
+    const cols = columnsOf(base, page);
     const { width, height } = defaultSizeForKind(kind, cols);
     const spot = findSpace(page, cols, width, height);
     if (!spot) {
@@ -345,10 +347,10 @@ class AppStore {
       Height: height,
       Target: target,
       Text: kind === "note" ? "" : null,
-      Accent: meta.accent,
+      Accent: "auto",
     };
 
-    const result = updateWidget(profile, page.Id, widget);
+    const result = updateWidget(base, page.Id, widget);
     if (result.error || !result.profile) {
       this.showToast(result.error ?? t("deck.pinFailed"), true);
       return;

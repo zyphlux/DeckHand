@@ -1,11 +1,14 @@
 <script lang="ts">
-  import type { DeckWidget, DeviceState } from "$lib/api/types";
+  import type { DeckProfile, DeckWidget, DeviceState } from "$lib/api/types";
+  import type { StackedPlacement } from "$lib/deck/rules";
   import { t } from "$lib/i18n/index.svelte";
   import ControlFrame from "./ControlFrame.svelte";
   import MixerRow from "./MixerRow.svelte";
 
   interface Props {
     widget: DeckWidget;
+    profile?: DeckProfile | null;
+    stackedPlacement?: StackedPlacement | null;
     devices: DeviceState;
     editing: boolean;
     selected: boolean;
@@ -16,6 +19,8 @@
 
   let {
     widget,
+    profile = null,
+    stackedPlacement = null,
     devices,
     editing,
     selected,
@@ -35,6 +40,8 @@
 
 <ControlFrame
   {widget}
+  {profile}
+  {stackedPlacement}
   {editing}
   {selected}
   ariaLabel={widget.Title.trim() || t("kinds.mixer.label")}

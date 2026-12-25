@@ -183,7 +183,9 @@ export type DeckWidgetKind =
   | "performance"
   | "note";
 
-export type DeckAccent = "mint" | "blue" | "violet" | "amber";
+export type DeckAccent = "auto" | "mint" | "blue" | "violet" | "amber";
+
+export type ResolvedAccent = "blue" | "mint" | "amber" | "violet" | "neutral";
 
 export type PresetCommand =
   | "audio.volume.set"
@@ -224,6 +226,7 @@ export interface DeckProfile {
   HomePageId: string;
   Columns: number;
   Pages: DeckPage[];
+  FlyoutPageId?: string | null;
 }
 
 export type UiLanguageSetting = "zh-CN" | "en" | null;

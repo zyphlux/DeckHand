@@ -2,11 +2,13 @@
   import type { DeckWidget, DeviceState, PresetCommand } from "$lib/api/types";
   import {
     ACCENT_OPTIONS,
+    accentCssVar,
     DECK_KINDS,
     getKindLabel,
     getKindMeta,
     getPresetCommandMeta,
     isValidLaunchTarget,
+    kindAccent,
     MAX_ITEMS,
     MAX_ROWS,
     MAX_WIDGET_HEIGHT,
@@ -42,7 +44,7 @@
   let kind = $state("note");
   let target = $state("");
   let text = $state("");
-  let accent = $state("blue");
+  let accent = $state("auto");
   let iconOverride = $state<string>("");
   let showLabel = $state(true);
   let showValue = $state(true);
@@ -74,7 +76,7 @@
     kind = widget.Kind;
     target = widget.Target ?? "";
     text = widget.Text ?? "";
-    accent = widget.Accent;
+    accent = widget.Accent || "auto";
     iconOverride = widget.Icon ?? "";
     showLabel = widget.ShowLabel !== false;
     showValue = widget.ShowValue !== false;
@@ -103,6 +105,8 @@
   );
 
   const meta = $derived(getKindMeta(kind));
+  const resolvedAutoAccent = $derived(kindAccent(kind));
+  const autoAccentLabel = $derived(t(`accents.${resolvedAutoAccent}`));
   const presetMeta = $derived(getPresetCommandMeta(command));
 
   const supportsItems = $derived(
@@ -238,8 +242,7 @@
   function handleKindChange(nextKind: string): void {
     if (!widget) return;
     kind = nextKind;
-    const nextMeta = getKindMeta(nextKind);
-    accent = nextMeta.accent;
+    accent = "auto";
     target = "";
     items = [];
     iconOverride = "";
@@ -675,6 +678,26 @@
       <div class="field">
         <span class="field__label">{t("inspector.accent")}</span>
         <div class="swatch-row">
+          <button
+            type="button"
+            class={["swatch-auto", { "is-selected": accent === "auto" }]}
+            title={t("inspector.autoAccentTitle", { color: autoAccentLabel })}
+            aria-label={t("inspector.autoAccentTitle", { color: autoAccentLabel })}
+            aria-pressed={accent === "auto"}
+            onclick={() => handleAccentSelect("auto")}
+          >
+            <span
+              class={[
+                "swatch__dot",
+                "swatch__dot--sm",
+                { "is-neutral": resolvedAutoAccent === "neutral" },
+              ]}
+              style="background: {accentCssVar(resolvedAutoAccent)}"
+              aria-hidden="true"
+            ></span>
+            <span>{t("accents.auto")}</span>
+          </button>
+
           {#each ACCENT_OPTIONS as opt (opt.key)}
             <button
               type="button"
@@ -1093,7 +1116,38 @@
   .swatch-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .swatch-auto {
+    height: 36px;
+    padding: 0 10px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-inset);
+    color: var(--text-secondary);
+    font-size: var(--type-caption);
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition:
+      border-color var(--dur-state) var(--ease-snap),
+      color var(--dur-state) var(--ease-snap),
+      background-color var(--dur-state) var(--ease-snap);
+  }
+
+  .swatch-auto:hover {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .swatch-auto.is-selected {
+    border-color: var(--text-primary);
+    box-shadow: 0 0 0 1px var(--text-primary);
+    color: var(--text-primary);
   }
 
   .swatch {
@@ -1107,10 +1161,24 @@
     justify-content: center;
   }
 
+  .swatch:hover {
+    border-color: var(--border-strong);
+  }
+
   .swatch__dot {
     width: 16px;
     height: 16px;
     border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .swatch__dot--sm {
+    width: 10px;
+    height: 10px;
+  }
+
+  .swatch__dot--sm.is-neutral {
+    opacity: 0.65;
   }
 
   .swatch.is-selected {

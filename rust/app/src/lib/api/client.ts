@@ -21,6 +21,7 @@ import type {
   UiThemeSetting,
 } from "$lib/api/types";
 import {
+  cleanProfile,
   cloneProfile,
   isValidLaunchTarget,
   newUuid,
@@ -300,10 +301,12 @@ function makeInitialDeck(): DeckProfile {
   const homeId = "48a4a452-ea2b-426c-98ce-ffdae9373610";
   const mixerId = "59b5b563-fb3c-437d-89df-00ebf0484721";
   const quickId = "6ac6c674-0c4d-448e-9ae0-11fc01595832";
+  const trayId = "7bd7d785-1d5e-459f-ab01-220d126a6943";
 
   return {
     Version: 1,
     HomePageId: homeId,
+    FlyoutPageId: trayId,
     Columns: 4,
     Pages: [
       {
@@ -322,7 +325,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "blue",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000002",
@@ -334,7 +337,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: "disp-main",
             Text: null,
-            Accent: "amber",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000003",
@@ -346,7 +349,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "blue",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000004",
@@ -358,7 +361,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "mint",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000005",
@@ -370,7 +373,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: "disp-main",
             Text: null,
-            Accent: "amber",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000006",
@@ -382,7 +385,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "mint",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000007",
@@ -394,7 +397,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: "bt-iphone",
             Text: null,
-            Accent: "blue",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000008",
@@ -406,7 +409,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: "b2222222-2222-4222-8222-222222222201",
             Text: null,
-            Accent: "violet",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000009",
@@ -418,7 +421,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "amber",
+            Accent: "auto",
           },
         ],
       },
@@ -438,7 +441,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 3,
             Target: null,
             Text: null,
-            Accent: "violet",
+            Accent: "auto",
           },
           {
             Id: "20000000-0000-4000-8000-000000000002",
@@ -450,7 +453,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "mint",
+            Accent: "auto",
           },
           {
             Id: "20000000-0000-4000-8000-000000000003",
@@ -462,7 +465,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "mint",
+            Accent: "auto",
           },
         ],
       },
@@ -482,7 +485,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: "disp-main",
             Text: null,
-            Accent: "amber",
+            Accent: "auto",
           },
           {
             Id: "30000000-0000-4000-8000-000000000002",
@@ -494,7 +497,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "violet",
+            Accent: "auto",
             Command: "audio.volume.set",
             Value: 30,
           },
@@ -508,7 +511,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "amber",
+            Accent: "auto",
           },
           {
             Id: "30000000-0000-4000-8000-000000000004",
@@ -520,7 +523,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "amber",
+            Accent: "auto",
           },
           {
             Id: "30000000-0000-4000-8000-000000000005",
@@ -532,6 +535,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: "ms-settings:sound",
             Text: null,
+            // Explicit colour override (launch defaults to violet) for demonstration.
             Accent: "blue",
             Icon: "settings",
           },
@@ -545,7 +549,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: "a1111111-1111-4111-8111-111111111101",
             Text: null,
-            Accent: "blue",
+            Accent: "auto",
           },
           {
             Id: "30000000-0000-4000-8000-000000000007",
@@ -557,7 +561,7 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "blue",
+            Accent: "auto",
           },
           {
             Id: "30000000-0000-4000-8000-000000000008",
@@ -569,7 +573,63 @@ function makeInitialDeck(): DeckProfile {
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "mint",
+            Accent: "auto",
+          },
+        ],
+      },
+      {
+        Id: trayId,
+        Name: "托盘",
+        Position: 3,
+        Columns: 4,
+        Widgets: [
+          {
+            Id: "40000000-0000-4000-8000-000000000001",
+            Kind: "output-volume",
+            Title: "",
+            X: 0,
+            Y: 0,
+            Width: 4,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
+          },
+          {
+            Id: "40000000-0000-4000-8000-000000000002",
+            Kind: "output-picker",
+            Title: "",
+            X: 0,
+            Y: 1,
+            Width: 4,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
+          },
+          {
+            Id: "40000000-0000-4000-8000-000000000003",
+            Kind: "input-volume",
+            Title: "",
+            X: 0,
+            Y: 2,
+            Width: 4,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
+          },
+          {
+            Id: "40000000-0000-4000-8000-000000000004",
+            Kind: "media",
+            Title: "",
+            X: 0,
+            Y: 3,
+            Width: 4,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
           },
         ],
       },
@@ -632,11 +692,12 @@ export class MockClient implements DeckHandClient {
 
   async saveDeck(profile: DeckProfile): Promise<void> {
     await sleep(60);
-    const err = validateDeck(profile);
+    const cleaned = cleanProfile(profile);
+    const err = validateDeck(cleaned);
     if (err) {
       throw new Error(err);
     }
-    this.deck = cloneProfile(profile);
+    this.deck = cleaned;
   }
 
   async onState(cb: (state: StateEnvelope) => void): Promise<() => void> {
@@ -1158,6 +1219,49 @@ async function native<T>(command: string, args?: Record<string, unknown>): Promi
 
 export function openWindow(kind: "main" | "studio" | "flyout"): Promise<void> {
   return native<void>("open_window", { kind });
+}
+
+export const PENDING_EDIT_STORAGE_KEY = "deckhand.pending-edit";
+const PENDING_EDIT_TTL_MS = 15_000;
+
+/**
+ * Hand off an edit target (<pageId> or "flyout") from the tray flyout window to
+ * the main window when opening via openWindow("main").
+ */
+export function setPendingEditTarget(target: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      PENDING_EDIT_STORAGE_KEY,
+      JSON.stringify({ target, ts: Date.now() })
+    );
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
+
+export function consumePendingEditTarget(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_EDIT_STORAGE_KEY);
+    if (!raw) return null;
+    window.localStorage.removeItem(PENDING_EDIT_STORAGE_KEY);
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      typeof (parsed as Record<string, unknown>).target === "string" &&
+      typeof (parsed as Record<string, unknown>).ts === "number"
+    ) {
+      const rec = parsed as { target: string; ts: number };
+      if (Date.now() - rec.ts <= PENDING_EDIT_TTL_MS && rec.target.length > 0) {
+        return rec.target;
+      }
+    }
+  } catch {
+    // Ignore malformed storage entries.
+  }
+  return null;
 }
 
 let cachedClient: DeckHandClient | null = null;

@@ -1,10 +1,13 @@
 <script lang="ts">
-  import type { DeckWidget, MetricsSnapshot } from "$lib/api/types";
+  import type { DeckProfile, DeckWidget, MetricsSnapshot } from "$lib/api/types";
+  import { accentOf, type StackedPlacement } from "$lib/deck/rules";
   import { formatDateShort, formatTimeShort, t } from "$lib/i18n/index.svelte";
   import ControlFrame from "./ControlFrame.svelte";
 
   interface Props {
     widget: DeckWidget;
+    profile?: DeckProfile | null;
+    stackedPlacement?: StackedPlacement | null;
     metrics: MetricsSnapshot | null;
     metricsError: string | null;
     now: Date;
@@ -17,6 +20,8 @@
 
   let {
     widget,
+    profile = null,
+    stackedPlacement = null,
     metrics,
     metricsError,
     now,
@@ -26,6 +31,9 @@
     onStartMove,
     onStartResize,
   }: Props = $props();
+
+  const resolvedAccent = $derived(accentOf(widget, profile));
+  const isNeutral = $derived(resolvedAccent === "neutral");
 
   const showLabel = $derived(widget.ShowLabel !== false);
   const showValue = $derived(widget.ShowValue !== false);
@@ -50,6 +58,8 @@
 
 <ControlFrame
   {widget}
+  {profile}
+  {stackedPlacement}
   {editing}
   {selected}
   ariaLabel={
@@ -68,7 +78,7 @@
       {/if}
     </div>
   {:else}
-    <div class="stat-perf">
+    <div class={["stat-perf", { "is-neutral": isNeutral }]}>
       {#if metricsError && !metrics}
         <span class="stat-err">{metricsError}</span>
       {:else}
@@ -177,11 +187,19 @@
   }
 
   .bar-fill--cpu {
-    background: var(--accent);
+    background: var(--ctrl-solid);
   }
 
   .bar-fill--mem {
-    background: var(--sage);
+    background: color-mix(in srgb, var(--ctrl-solid) 62%, var(--text-secondary));
+  }
+
+  .stat-perf.is-neutral .bar-fill--cpu {
+    background: var(--text-secondary);
+  }
+
+  .stat-perf.is-neutral .bar-fill--mem {
+    background: var(--text-muted);
   }
 
   .bar-val {

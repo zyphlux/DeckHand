@@ -1,15 +1,20 @@
 <script lang="ts">
+  import {
+    consumePendingEditTarget,
+    PENDING_EDIT_STORAGE_KEY,
+  } from "$lib/api/client";
   import type { DeckPage, DeckProfile, DeckWidget } from "$lib/api/types";
   import {
     canPlaceWidget,
     cloneProfile,
     columnsOf,
     compactRepackPage,
+    createFlyoutDraftPage,
     defaultSizeForKind,
     findSpace,
     getKindLabel,
-    getKindMeta,
     newUuid,
+    normalizeLegacyAccents,
     orderedPages,
     removeWidget,
     updateWidget,
@@ -33,17 +38,46 @@
   let flipSeq = $state(0);
   let now = $state(new Date());
 
-  // Support ?edit=1 on initial load for quick inspection.
+  // Support ?edit=1, ?edit=<pageId>, ?edit=flyout, and cross-window flyout handoff.
   let checkedUrlEdit = false;
   $effect(() => {
     if (checkedUrlEdit || !appStore.deck) return;
     checkedUrlEdit = true;
     if (typeof window !== "undefined") {
+      const pending = consumePendingEditTarget();
+      if (pending) {
+        enterEditWithTarget(pending);
+        return;
+      }
       const params = new URLSearchParams(window.location.search);
-      if (params.has("edit") && params.get("edit") !== "0") {
-        enterEditMode();
+      const editParam = params.get("edit");
+      if (params.has("edit") && editParam !== "0") {
+        enterEditWithTarget(editParam && editParam.length > 0 ? editParam : "1");
       }
     }
+  });
+
+  // Also react when an already-open main window is focused by the flyout editor trigger.
+  $effect(() => {
+    if (typeof window === "undefined") return;
+    const consumeIfReady = () => {
+      if (!appStore.deck) return;
+      const pending = consumePendingEditTarget();
+      if (pending) {
+        enterEditWithTarget(pending);
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PENDING_EDIT_STORAGE_KEY && e.newValue) {
+        consumeIfReady();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", consumeIfReady);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", consumeIfReady);
+    };
   });
 
   const activeProfile = $derived(editing && draft ? draft : appStore.deck);
@@ -87,7 +121,7 @@
 
   function enterEditMode(): void {
     if (!appStore.deck) return;
-    const next = cloneProfile(appStore.deck);
+    const next = normalizeLegacyAccents(appStore.deck);
     draft = next;
     editing = true;
     sheetOpen = false;
@@ -97,6 +131,54 @@
       next.Pages.find((p) => p.Id === next.HomePageId) ??
       next.Pages[0];
     selectedWidgetId = page?.Widgets[0]?.Id ?? null;
+  }
+
+  function enterEditWithTarget(editParam: string): void {
+    if (!appStore.deck) return;
+
+    if (editParam === "flyout") {
+      const base = editing && draft ? cloneProfile(draft) : normalizeLegacyAccents(appStore.deck);
+      if (base.FlyoutPageId && base.Pages.some((p) => p.Id === base.FlyoutPageId)) {
+        draft = base;
+        editing = true;
+        sheetOpen = false;
+        pageSettingsOpen = false;
+        appStore.activePageId = base.FlyoutPageId;
+        const page = base.Pages.find((p) => p.Id === base.FlyoutPageId);
+        selectedWidgetId = page?.Widgets[0]?.Id ?? null;
+        return;
+      }
+      if (base.Pages.length >= 15) {
+        appStore.showToast(t("validation.deckMeta"), true);
+        if (!editing) enterEditMode();
+        return;
+      }
+      const trayPage = createFlyoutDraftPage(base);
+      base.Pages.push(trayPage);
+      base.FlyoutPageId = trayPage.Id;
+      draft = base;
+      editing = true;
+      sheetOpen = false;
+      pageSettingsOpen = false;
+      appStore.activePageId = trayPage.Id;
+      selectedWidgetId = trayPage.Widgets[0]?.Id ?? null;
+      return;
+    }
+
+    if (editing && draft) {
+      if (editParam !== "1" && draft.Pages.some((p) => p.Id === editParam)) {
+        appStore.activePageId = editParam;
+        const page = draft.Pages.find((p) => p.Id === editParam);
+        selectedWidgetId = page?.Widgets[0]?.Id ?? null;
+        sheetOpen = false;
+      }
+      return;
+    }
+
+    if (editParam !== "1" && appStore.deck.Pages.some((p) => p.Id === editParam)) {
+      appStore.activePageId = editParam;
+    }
+    enterEditMode();
   }
 
   function cancelEditMode(): void {
@@ -187,7 +269,6 @@
     width: number,
     height: number
   ): DeckWidget {
-    const meta = getKindMeta(kind);
     const devices = appStore.devices;
     let target: string | null = null;
     const base: DeckWidget = {
@@ -200,7 +281,7 @@
       Height: height,
       Target: null,
       Text: kind === "note" ? t("deck.defaultNoteText") : null,
-      Accent: meta.accent,
+      Accent: "auto",
     };
 
     if (devices) {
@@ -328,6 +409,7 @@
     name: string;
     columns: number;
     setAsHome: boolean;
+    useAsFlyout: boolean;
   }): string | null {
     if (!draft || !currentPage) return t("deck.notEditing");
     const next = cloneProfile(draft);
@@ -338,6 +420,11 @@
     targetPage.Columns = patch.columns;
     if (patch.setAsHome) {
       next.HomePageId = targetPage.Id;
+    }
+    if (patch.useAsFlyout) {
+      next.FlyoutPageId = targetPage.Id;
+    } else if (next.FlyoutPageId === targetPage.Id) {
+      delete next.FlyoutPageId;
     }
 
     const err = validateDeck(next);
@@ -383,6 +470,9 @@
     if (next.HomePageId === currentPage.Id) {
       next.HomePageId = remaining[0].Id;
     }
+    if (next.FlyoutPageId === currentPage.Id) {
+      delete next.FlyoutPageId;
+    }
     const err = validateDeck(next);
     if (err) {
       appStore.showToast(err, true);
@@ -425,6 +515,7 @@
       {:else if currentPage && appStore.devices}
         <DeckGrid
           page={currentPage}
+          profile={activeProfile}
           columns={currentColumns}
           devices={appStore.devices}
           metrics={appStore.metrics}
@@ -468,6 +559,7 @@
       {pages}
       defaultColumns={activeProfile.Columns}
       homePageId={activeProfile.HomePageId}
+      flyoutPageId={activeProfile.FlyoutPageId ?? null}
       onApply={handleApplyPageSettings}
       onAddPage={handleAddPage}
       onReorderPage={handleReorderPage}

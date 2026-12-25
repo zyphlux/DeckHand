@@ -1,38 +1,33 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
+  import { openWindow, setPendingEditTarget, shouldUseMock } from "$lib/api/client";
   import type { DeckPage } from "$lib/api/types";
-  import { columnsOf, orderedPages } from "$lib/deck/rules";
-  import { t } from "$lib/i18n/index.svelte";
+  import { BUILTIN_FLYOUT_PAGE } from "$lib/deck/rules";
+  import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
+  import Icon from "$lib/icons/Icon.svelte";
   import PanelHeader from "$lib/components/PanelHeader.svelte";
   import DeckGrid from "$lib/components/DeckGrid.svelte";
 
   let now = $state(new Date());
-  let selectedPageId = $state<string | null>(null);
-  let flipDir = $state<"next" | "prev" | null>(null);
-  let flipSeq = $state(0);
 
   const profile = $derived(appStore.deck);
-  const pages = $derived(profile ? orderedPages(profile) : []);
 
-  const currentPage = $derived.by<DeckPage | null>(() => {
-    if (!profile) return null;
-    if (selectedPageId) {
-      const found = profile.Pages.find((p) => p.Id === selectedPageId);
-      if (found) return found;
-    }
-    return (
-      profile.Pages.find((p) => p.Id === profile.HomePageId) ??
-      profile.Pages[0] ??
-      null
-    );
+  const flyoutPage = $derived.by<DeckPage | null>(() => {
+    if (!profile || !profile.FlyoutPageId) return null;
+    return profile.Pages.find((p) => p.Id === profile.FlyoutPageId) ?? null;
   });
 
-  const currentColumns = $derived(
-    profile && currentPage ? columnsOf(profile, currentPage) : 4
+  const isBuiltInDefault = $derived(profile !== null && flyoutPage === null);
+  const displayPage = $derived<DeckPage | null>(
+    profile ? (flyoutPage ?? BUILTIN_FLYOUT_PAGE) : null
+  );
+  const flyoutTitle = $derived(
+    flyoutPage ? flyoutPage.Name : t("flyout.defaultPageName")
   );
 
   const hasPerfWidget = $derived(
-    Boolean(currentPage?.Widgets.some((w) => w.Kind === "performance"))
+    Boolean(displayPage?.Widgets.some((w) => w.Kind === "performance"))
   );
 
   $effect(() => {
@@ -49,10 +44,26 @@
     return () => clearInterval(timer);
   });
 
-  function handleSelectPage(id: string, dir: "next" | "prev" | null): void {
-    selectedPageId = id;
-    flipDir = dir;
-    flipSeq += 1;
+  function openFlyoutEditor(): void {
+    const editTarget = flyoutPage ? flyoutPage.Id : "flyout";
+    if (shouldUseMock()) {
+      const next = new URLSearchParams();
+      if (typeof window !== "undefined") {
+        const cur = new URLSearchParams(window.location.search);
+        if (cur.has("mock")) next.set("mock", cur.get("mock") ?? "1");
+        const theme = cur.get("theme");
+        if (theme) next.set("theme", theme);
+        const lang = cur.get("lang");
+        if (lang) next.set("lang", lang);
+      }
+      next.set("edit", editTarget);
+      void goto(`/?${next.toString()}`);
+    } else {
+      setPendingEditTarget(editTarget);
+      void openWindow("main").catch((err) =>
+        appStore.showToast(hostError(null, err instanceof Error ? err.message : undefined), true)
+      );
+    }
   }
 </script>
 
@@ -63,32 +74,44 @@
 <section class="flyout-stage" aria-label={t("header.flyoutAria")}>
   <div class="flyout-shell">
     <PanelHeader
-      {pages}
-      activePageId={currentPage?.Id ?? ""}
+      pages={[]}
+      activePageId={displayPage?.Id ?? ""}
       homePageId={profile?.HomePageId ?? ""}
       {now}
       editing={false}
       flyout={true}
-      onSelectPage={handleSelectPage}
+      {flyoutTitle}
+      onSelectPage={() => {}}
+      onEnterEdit={openFlyoutEditor}
     />
 
     <main class="flyout-body">
       {#if appStore.loading && !appStore.devices}
         <div class="flyout-empty">{t("deck.connectingShort")}</div>
-      {:else if currentPage && appStore.devices}
+      {:else if displayPage && appStore.devices}
         <DeckGrid
-          page={currentPage}
-          columns={currentColumns}
+          page={displayPage}
+          {profile}
+          columns={4}
           devices={appStore.devices}
           metrics={appStore.metrics}
           metricsError={appStore.metricsError}
           {now}
           editing={false}
           selectedWidgetId={null}
-          {flipDir}
-          {flipSeq}
           flyout={true}
         />
+
+        {#if isBuiltInDefault}
+          <button
+            type="button"
+            class="flyout-customize-hint"
+            onclick={openFlyoutEditor}
+          >
+            <Icon name="edit" size="xs" />
+            <span>{t("flyout.customizeHint")}</span>
+          </button>
+        {/if}
       {/if}
     </main>
   </div>
@@ -130,5 +153,32 @@
     text-align: center;
     font-size: var(--type-caption);
     color: var(--text-muted);
+  }
+
+  .flyout-customize-hint {
+    margin-top: 8px;
+    width: 100%;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: var(--radius-tile);
+    border: 1px dashed var(--border-subtle);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: var(--type-caption);
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition:
+      border-color var(--dur-state) var(--ease-snap),
+      background-color var(--dur-state) var(--ease-snap),
+      color var(--dur-state) var(--ease-snap);
+  }
+
+  .flyout-customize-hint:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--text-primary);
   }
 </style>

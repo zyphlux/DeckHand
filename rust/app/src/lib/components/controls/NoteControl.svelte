@@ -1,10 +1,13 @@
 <script lang="ts">
-  import type { DeckWidget } from "$lib/api/types";
+  import type { DeckProfile, DeckWidget } from "$lib/api/types";
+  import type { StackedPlacement } from "$lib/deck/rules";
   import { t } from "$lib/i18n/index.svelte";
   import ControlFrame from "./ControlFrame.svelte";
 
   interface Props {
     widget: DeckWidget;
+    profile?: DeckProfile | null;
+    stackedPlacement?: StackedPlacement | null;
     editing: boolean;
     selected: boolean;
     onSelect?: (id: string, viaKeyboard: boolean) => void;
@@ -14,6 +17,8 @@
 
   let {
     widget,
+    profile = null,
+    stackedPlacement = null,
     editing,
     selected,
     onSelect,
@@ -23,11 +28,14 @@
 
   const text = $derived(widget.Text?.trim() ?? "");
   const title = $derived(widget.ShowLabel !== false ? widget.Title.trim() : "");
-  const multiLine = $derived(widget.Height >= 2);
+  const effectiveHeight = $derived(stackedPlacement ? stackedPlacement.height : widget.Height);
+  const multiLine = $derived(effectiveHeight >= 2);
 </script>
 
 <ControlFrame
   {widget}
+  {profile}
+  {stackedPlacement}
   {editing}
   {selected}
   ariaLabel={title || t("kinds.note.label")}

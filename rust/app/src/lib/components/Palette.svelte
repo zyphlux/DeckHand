@@ -56,7 +56,7 @@
         onclick={() => onAddKind(item.kind)}
         ondragstart={(e) => handleDragStart(item.kind, e)}
       >
-        <span class="palette-item__icon" aria-hidden="true">
+        <span class="palette-item__icon" data-accent={item.meta.accent} aria-hidden="true">
           <Icon name={item.kind} size="md" />
         </span>
         <span class="palette-item__text">
@@ -153,11 +153,27 @@
     height: 28px;
     border-radius: 6px;
     background: var(--bg-surface);
-    color: var(--accent);
+    color: var(--tile-blue);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+  }
+
+  .palette-item__icon[data-accent="mint"] {
+    color: var(--tile-mint);
+  }
+
+  .palette-item__icon[data-accent="amber"] {
+    color: var(--tile-amber);
+  }
+
+  .palette-item__icon[data-accent="violet"] {
+    color: var(--tile-violet);
+  }
+
+  .palette-item__icon[data-accent="neutral"] {
+    color: var(--text-muted);
   }
 
   .palette-item__text {

@@ -109,6 +109,7 @@ export const zhCN = {
     presetValue: "预设数值必须在 0–100 之间。",
     overlap: "模块位置重叠，请移动到空白位置。",
     missingHome: "默认主页不存在。",
+    missingFlyout: "托盘快捷面板页面不存在。",
     missingPage: "页面不存在",
     compactOverflow: "当前页模块过多，紧凑排列后超出 24 行上限。",
   },
@@ -239,10 +240,12 @@ export const zhCN = {
   },
 
   accents: {
+    auto: "自动",
     blue: "钴蓝",
     mint: "青松",
     violet: "紫罗兰",
     amber: "琥珀",
+    neutral: "中性",
   },
 
   icons: {
@@ -311,6 +314,7 @@ export const zhCN = {
     autoIconTitle: "自动默认图标",
     autoIconHint: "跟随控件默认图标",
     accent: "强调色",
+    autoAccentTitle: "自动（{color}）",
     showLabel: "显示名称",
     showValue: "显示数值",
     sizeLabel: "尺寸（当前 {w}×{h}）",
@@ -339,14 +343,21 @@ export const zhCN = {
     columnsAria: "网格列数",
     columnsHint: "缩小列数前，请确保右侧没有超出边界的控件。",
     setAsHome: "设为启动主页",
+    useAsFlyout: "用作托盘快捷面板",
     deletePage: "删除当前页",
     allPagesOrder: "全部页面顺序",
     newPage: "新建页面",
     homeBadge: "主页",
+    flyoutBadge: "托盘",
     moveEarlier: "前移",
     moveLater: "后移",
     moveEarlierNamed: "前移 {name}",
     moveLaterNamed: "后移 {name}",
+  },
+
+  flyout: {
+    defaultPageName: "托盘",
+    customizeHint: "自定义托盘面板",
   },
 
   controls: {
