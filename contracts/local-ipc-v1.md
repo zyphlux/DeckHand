@@ -37,3 +37,8 @@ The [quick panel contract, section 4](../docs/rust/02-quick-panel.md#4-protocol-
 - `launch.run` takes an existing absolute path or http, https or ms-settings URL in ResourceId (up to 2048 UTF-16 units, no control characters). This local operation opens the target without additional arguments.
 
 Devices adds Apps (default []), Media and Power (default null), and KeepAwake (default false). Display items add HdrSupported. Color.Mode remains the current display mode.
+
+## v1.3 additions
+
+- `launch.run` also accepts `shell:AppsFolder\<id>` in ResourceId (prefix case-insensitive), the form the Start menu's All apps list uses for desktop programs, packaged Store apps and store-launcher games. The id must be non-empty, have no surrounding whitespace, no `* ? < > | "` or control characters, and no `..` path segment. The host opens it with the shell's default verb and no arguments, like the other targets.
+- `deck.json` launch tiles may store the same form in Target. Older hosts reject such tiles, so the profile stays readable only by v1.3 or later.

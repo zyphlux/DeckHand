@@ -76,6 +76,9 @@ fn launch_allowlist() {
         "HTTP://localhost",
         "ms-settings:",
         "ms-settings:display",
+        r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+        r"shell:appsfolder\{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\notepad.exe",
+        r"shell:AppsFolder\C:\Program Files\App Name\app.exe",
         &format!("https://a/{}", "a".repeat(2038)),
     ] {
         assert!(launch(target), "{target}")
@@ -91,6 +94,12 @@ fn launch_allowlist() {
         "file:///C:/a",
         "javascript:alert(1)",
         "shell:appsFolder",
+        r"shell:AppsFolder\",
+        r"shell:AppsFolder\ x",
+        r"shell:AppsFolder\..\x",
+        r"shell:AppsFolder\a|b",
+        r#"shell:AppsFolder\a" -arg"#,
+        r"shell:Startup\x",
         "data:text/plain,x",
         "ftp://a",
         "https:foo",

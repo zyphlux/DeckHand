@@ -49,6 +49,13 @@ pub fn launch_target(s: &str) -> bool {
     if !named(s, 2048) || s.trim() != s || s.chars().any(char::is_control) || s.contains('"') {
         return false;
     }
+    if let Some(id) = apps_folder_id(s) {
+        // Start-menu entries: AUMIDs, known-folder relative paths or absolute paths.
+        return !id.is_empty()
+            && id.trim() == id
+            && !id.contains(['*', '?', '<', '>', '|'])
+            && !id.split(['\\', '/']).any(|part| part == "..");
+    }
     if std::path::Path::new(s).is_absolute() {
         let path = s.replace('/', "\\");
         return !path.starts_with("\\\\?\\")
@@ -70,6 +77,14 @@ pub fn launch_target(s: &str) -> bool {
         "ms-settings" => !rest.starts_with('/') && url::Url::parse(s).is_ok(),
         _ => false,
     }
+}
+
+/// The application id after `shell:AppsFolder\`, matched case-insensitively.
+pub fn apps_folder_id(s: &str) -> Option<&str> {
+    const PREFIX: &str = "shell:appsfolder\\";
+    s.get(..PREFIX.len())
+        .filter(|head| head.eq_ignore_ascii_case(PREFIX))
+        .map(|_| &s[PREFIX.len()..])
 }
 
 /// Recheck file existence at the point of use, including direct adapter calls.

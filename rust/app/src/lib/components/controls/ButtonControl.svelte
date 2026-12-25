@@ -12,6 +12,7 @@
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import ControlFrame from "./ControlFrame.svelte";
+  import AppIcon from "$lib/components/launcher/AppIcon.svelte";
 
   interface Props {
     widget: DeckWidget;
@@ -53,6 +54,16 @@
       }
     };
   });
+
+  /** Launch tiles show the target's own icon unless the user picked a glyph. */
+  const shellIconTarget = $derived(
+    widget.Kind === "launch" &&
+      !widget.Icon &&
+      isValidLaunchTarget(widget.Target) &&
+      !/^(https?|ms-settings):/i.test(widget.Target?.trim() ?? "")
+      ? (widget.Target?.trim() ?? null)
+      : null
+  );
 
   const model = $derived.by(() => {
     const kind = widget.Kind;
@@ -236,7 +247,11 @@
 >
   <div class={["btn-body", { "is-wide": wideRow, "is-active": flashed }]}>
     <span class="btn-icon" aria-hidden="true">
-      <Icon name={model.icon} size={showLabel ? "md" : "lg"} />
+      {#if shellIconTarget}
+        <AppIcon target={shellIconTarget} size={showLabel ? 28 : 36} fallback={model.icon} />
+      {:else}
+        <Icon name={model.icon} size={showLabel ? "md" : "lg"} />
+      {/if}
     </span>
     {#if showLabel}
       <span class="btn-label">{model.label}</span>
