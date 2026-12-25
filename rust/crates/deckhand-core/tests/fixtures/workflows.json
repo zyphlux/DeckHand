@@ -1,0 +1,1 @@
+{"Version":1,"Actions":[{"Id":"cc8e5435-eb0e-492d-9c92-96c795870150","Name":"文档","Target":"https://example.com","Shortcut":null}],"Scenes":[{"Id":"be0d58be-beb3-4ece-8359-8c5c9efe72f5","Name":"工作","Steps":[{"Type":"audio.volume.set","ResourceId":null,"Value":42},{"Type":"action.run","ResourceId":"cc8e5435-eb0e-492d-9c92-96c795870150","Value":null}]}]}

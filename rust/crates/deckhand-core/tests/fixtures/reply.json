@@ -1,0 +1,12 @@
+{
+  "Id":"945b9bf5-b520-4f01-a23a-4cc0489b9e74","Success":true,"Code":"OK","Message":"已完成",
+  "State":{
+    "Epoch":"f0311d5a275e4fdbae196fe87c446212","Sequence":1,"ObservedAt":"2026-08-01T04:05:06.1234567+00:00",
+    "Devices":{
+      "Audio":{"Devices":[{"Id":"demo-audio","Name":"模拟音箱（测试）","IsDefault":true},{"Id":"demo-headset","Name":"模拟耳机（测试）","IsDefault":false},{"Id":"demo-hdmi","Name":"模拟 HDMI 音频（测试）","IsDefault":false}],"Volume":0.3,"Muted":false,"Error":null},
+      "Displays":[{"Id":"demo-display","Name":"模拟 HDR 显示器（测试）","Left":0,"Top":0,"Width":1080,"Height":960,"BrightnessSupported":true,"Minimum":0,"Current":50,"Maximum":100,"Error":null,"Color":{"Mode":"HDR","HdrSupported":true,"SdrWhiteNits":180,"Error":null,"DevicePath":"demo-display","FriendlyName":null,"SdrPercent":25}}],
+      "Bluetooth":[],"BluetoothError":null,"BluetoothStatus":"模拟状态","Input":null,"ConnectedBluetoothId":null,"Actions":[],"Scenes":[],"WorkflowError":null,"CommsSync":null
+    }
+  },
+  "Value":25,"Metrics":null
+}
