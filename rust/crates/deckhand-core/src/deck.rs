@@ -74,7 +74,7 @@ fn add(p: &mut DeckPage, kind: &str, title: &str, target: Option<&str>) {
             height,
             target: target.map(String::from),
             text: None,
-            accent: "mint".into(),
+            accent: "auto".into(),
             icon: None,
             show_label: None,
             show_value: None,
@@ -194,7 +194,10 @@ pub fn validate(p: &DeckProfile) -> Result<()> {
                         .is_some_and(crate::command::launch_target))
                 || w.text.as_ref().is_some_and(|v| !fits(v, 500))
                 || w.target.as_ref().is_some_and(|v| !fits(v, 2048))
-                || !matches!(w.accent.as_str(), "mint" | "blue" | "violet" | "amber")
+                || !matches!(
+                    w.accent.as_str(),
+                    "auto" | "mint" | "blue" | "violet" | "amber"
+                )
                 || !(1..=cols).contains(&w.width)
                 || !(1..=6).contains(&w.height)
                 || !(0..=cols - w.width).contains(&w.x)

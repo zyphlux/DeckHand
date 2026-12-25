@@ -124,3 +124,22 @@ The app is bilingual. The UI language is `zh-CN` or `en`.
 - **Host tray:** reads `ui-settings.json` (same rule for `null`) each time the menu opens, so the menu is 打开控制面 / 打开工作室 / 退出应用与后台, or *Open control panel* / *Open studio* / *Quit DeckHand*.
 - **Switcher:** in the ⋯ overflow menu: 语言 / Language → 中文 · English. In `?mock` browser runs, the preference is kept in localStorage.
 - **Installer:** already Chinese + English.
+
+## 6. Colour by kind (user feedback: "now it's all green, I don't like it")
+
+The v1 design gave each kind its own colour, and the user liked that. Restore it:
+
+- `Accent` gains the value `"auto"`, which means "use the kind colour". New widgets and new default decks use `"auto"`.
+- **Legacy decks:** the C# app wrote `"mint"` for every widget. When **every** widget in a loaded profile is `"mint"`, the UI treats them all as `"auto"`, and the next save writes `"auto"`. An explicit colour chosen in the inspector always wins.
+- **Kind colours:**
+
+  | Colour | Kinds |
+  | --- | --- |
+  | blue | output-volume, audio-device, audio-cycle, output-picker, app-volume, mixer, bluetooth |
+  | mint | input-volume, input-picker, media |
+  | amber | display-brightness, display-sdr, hdr, power-mode |
+  | violet | scene, action, launch, preset, keep-awake, lock, screen-off |
+  | neutral (no fill, muted icon) | clock, performance, note |
+
+- **The colour shows on:** the slider fill and icon, the toggle's "on" fill, the active chip and the button icon. Surfaces stay neutral.
+- **Inspector:** the colour row starts with "自动 / Auto", then mint, blue, violet and amber.

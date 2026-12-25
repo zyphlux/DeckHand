@@ -292,3 +292,32 @@ fn first_run_layout_and_wire_names() {
     assert_eq!(json["KeepAwake"], false);
     assert_eq!(json["Displays"][1]["HdrSupported"], true);
 }
+
+#[test]
+fn auto_accent_is_valid_and_default_for_new_decks() {
+    let mut p = deckhand_core::deck::create_default();
+    assert!(
+        p.pages
+            .iter()
+            .flat_map(|pg| &pg.widgets)
+            .all(|w| w.accent == "auto")
+    );
+    deckhand_core::deck::validate(&p).unwrap();
+    // A legacy explicit accent still validates; an unknown one does not.
+    let w = p
+        .pages
+        .iter_mut()
+        .flat_map(|pg| &mut pg.widgets)
+        .next()
+        .unwrap();
+    w.accent = "mint".into();
+    deckhand_core::deck::validate(&p).unwrap();
+    let w = p
+        .pages
+        .iter_mut()
+        .flat_map(|pg| &mut pg.widgets)
+        .next()
+        .unwrap();
+    w.accent = "pink".into();
+    assert!(deckhand_core::deck::validate(&p).is_err());
+}
