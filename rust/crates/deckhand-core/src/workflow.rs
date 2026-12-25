@@ -240,6 +240,9 @@ impl<A: DeviceAdapter> DeviceAdapter for WorkflowAdapter<A> {
             }))
         })
     }
+    fn launch(&mut self, target: &str) -> Result<()> {
+        self.inner.launch(target)
+    }
     fn execute(&mut self, c: &Command) -> Result<Option<f64>> {
         let id = c.resource_id.as_deref().unwrap_or_default();
         match c.r#type.as_str() {

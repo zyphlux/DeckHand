@@ -11,6 +11,7 @@ uuid.workspace = true
 time = "0.3"
 windows-core = "0.62"
 windows = { version = "0.62", features = [
+    "Media_Control","Win32_System_Power","Win32_System_Shutdown",
     # audio + comms sync (R2a)
     "Win32_Devices_FunctionDiscovery",
     "Win32_Media_Audio_Endpoints",

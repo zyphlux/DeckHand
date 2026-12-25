@@ -7,7 +7,7 @@ use std::{
 use uuid::Uuid;
 
 /// Widget identifiers accepted in a version 1 deck.
-pub const KINDS: [&str; 12] = [
+pub const KINDS: [&str; 24] = [
     "output-volume",
     "input-volume",
     "audio-device",
@@ -20,18 +20,33 @@ pub const KINDS: [&str; 12] = [
     "clock",
     "performance",
     "note",
+    "output-picker",
+    "input-picker",
+    "app-volume",
+    "mixer",
+    "media",
+    "hdr",
+    "power-mode",
+    "keep-awake",
+    "lock",
+    "screen-off",
+    "launch",
+    "preset",
 ];
 /// Initial editor size in grid cells, as (width, height).
-pub fn default_size(kind: &str) -> (i32, i32) {
+pub fn default_size(kind: &str, columns: i32) -> (i32, i32) {
     match kind {
-        "output-volume" | "input-volume" | "display-brightness" | "display-sdr" => (2, 2),
-        _ => (2, 1),
+        "output-volume" | "input-volume" | "display-brightness" | "display-sdr" | "app-volume"
+        | "output-picker" | "input-picker" | "media" | "power-mode" => (columns.min(4), 1),
+        "mixer" => (columns.min(4), 3),
+        "clock" | "performance" | "note" => (2, 1),
+        _ => (1, 1),
     }
 }
 /// Legacy pages inherit the deck width.
 pub fn columns_of(profile: &DeckProfile, page: &DeckPage) -> i32 {
     page.columns
-        .filter(|n| (2..=6).contains(n))
+        .filter(|n| (2..=8).contains(n))
         .unwrap_or(profile.columns)
 }
 fn id() -> String {
@@ -46,79 +61,67 @@ fn page(name: &str, position: i32) -> DeckPage {
         columns: None,
     }
 }
-fn profile(home: DeckPage) -> DeckProfile {
-    DeckProfile {
-        version: 1,
-        home_page_id: home.id.clone(),
-        columns: 4,
-        pages: vec![page("快捷", -1), home, page("设备", 1)],
-    }
-}
-fn add(
-    home: &mut DeckPage,
-    kind: &str,
-    title: &str,
-    height: i32,
-    target: Option<&str>,
-    text: Option<&str>,
-) {
-    if let Ok(Some((x, y))) = find_space(home, 4, 2, height) {
-        home.widgets.push(DeckWidget {
+fn add(p: &mut DeckPage, kind: &str, title: &str, target: Option<&str>) {
+    let (width, height) = default_size(kind, 4);
+    if let Ok(Some((x, y))) = find_space(p, 4, width, height) {
+        p.widgets.push(DeckWidget {
             id: id(),
             kind: kind.into(),
             title: title.into(),
             x,
             y,
-            width: 2,
+            width,
             height,
             target: target.map(String::from),
-            text: text.map(String::from),
+            text: None,
             accent: "mint".into(),
+            icon: None,
+            show_label: None,
+            show_value: None,
+            items: None,
+            command: None,
+            value: None,
         })
     }
 }
-fn home() -> DeckPage {
-    let mut p = page("主页", 0);
-    add(&mut p, "output-volume", "声音", 2, None, None);
-    add(&mut p, "clock", "此刻", 1, None, None);
-    p
-}
-/// Three pages with a basic home layout and fresh IDs.
 pub fn create_default() -> DeckProfile {
-    let mut p = home();
-    add(
-        &mut p,
-        "note",
-        "开始定制",
-        1,
-        None,
-        Some("点击「编辑布局」添加模块，拖动标题调整位置。"),
-    );
-    profile(p)
+    compact(None)
 }
-/// Bind supported controls in discovery order, skipping tiles that do not fit.
 pub fn create_from_devices(state: &DeviceState) -> DeckProfile {
-    let mut p = home();
-    add(&mut p, "performance", "负载", 1, None, None);
-    for d in &state.displays {
-        if d.brightness_supported {
-            add(&mut p, "display-brightness", &d.name, 2, Some(&d.id), None)
-        }
-        if d.color.mode == "HDR" {
-            add(
-                &mut p,
-                "display-sdr",
-                &format!("{} SDR", d.name),
-                1,
-                Some(&d.id),
-                None,
-            )
+    compact(Some(state))
+}
+fn compact(state: Option<&DeviceState>) -> DeckProfile {
+    let mut home = page("主页", 0);
+    for (kind, title) in [
+        ("output-volume", "音量"),
+        ("input-volume", "麦克风"),
+        ("output-picker", "输出"),
+        ("media", "媒体"),
+    ] {
+        add(&mut home, kind, title, None)
+    }
+    if let Some(s) = state {
+        // Reserve the final row for toggles after four fixed controls.
+        for d in s.displays.iter().take(24 - 4 - 1) {
+            add(&mut home, "display-brightness", "", Some(&d.id))
         }
     }
-    for b in &state.bluetooth {
-        add(&mut p, "bluetooth", &b.name, 1, Some(&b.id), None)
+    add(&mut home, "keep-awake", "保持唤醒", None);
+    add(&mut home, "lock", "锁屏", None);
+    if let Some(d) = state.and_then(|s| s.displays.iter().find(|d| d.hdr_supported)) {
+        add(&mut home, "hdr", "HDR", Some(&d.id))
     }
-    profile(p)
+    if let Some(b) = state.and_then(|s| s.bluetooth.first()) {
+        add(&mut home, "bluetooth", "蓝牙", Some(&b.id))
+    }
+    let mut mixer = page("混音", 1);
+    add(&mut mixer, "mixer", "混音", None);
+    DeckProfile {
+        version: 1,
+        home_page_id: home.id.clone(),
+        columns: 4,
+        pages: vec![home, mixer],
+    }
 }
 
 fn intersects(w: &DeckWidget, x: i32, y: i32, width: i32, height: i32) -> bool {
@@ -134,7 +137,7 @@ pub fn find_space(
     width: i32,
     height: i32,
 ) -> Result<Option<(i32, i32)>> {
-    if !(2..=6).contains(&columns) || !(1..=columns).contains(&width) || !(1..=6).contains(&height)
+    if !(2..=8).contains(&columns) || !(1..=columns).contains(&width) || !(1..=6).contains(&height)
     {
         return Err(Invalid("网格尺寸无效"));
     }
@@ -153,7 +156,7 @@ pub fn find_space(
 }
 /// Check IDs, content, grid bounds, overlaps, ordering and the home reference.
 pub fn validate(p: &DeckProfile) -> Result<()> {
-    if p.version != 1 || !(2..=6).contains(&p.columns) || !(1..=15).contains(&p.pages.len()) {
+    if p.version != 1 || !(2..=8).contains(&p.columns) || !(1..=15).contains(&p.pages.len()) {
         return Err(Invalid("主页配置版本或页面数量无效。"));
     }
     let mut ids = HashSet::new();
@@ -168,7 +171,7 @@ pub fn validate(p: &DeckProfile) -> Result<()> {
         {
             return Err(Invalid("页面名称、顺序或标识无效；位置编号不能重复。"));
         }
-        if page.columns.is_some_and(|c| !(2..=6).contains(&c)) {
+        if page.columns.is_some_and(|c| !(2..=8).contains(&c)) {
             return Err(Invalid("页面列数无效。"));
         }
         let cols = columns_of(p, page);
@@ -176,7 +179,19 @@ pub fn validate(p: &DeckProfile) -> Result<()> {
             if !valid_id(&w.id)
                 || !ids.insert(&w.id)
                 || !KINDS.contains(&w.kind.as_str())
-                || !named(&w.title, 60)
+                || !fits(&w.title, 60)
+                || w.items
+                    .as_ref()
+                    .is_some_and(|items| items.len() > 12 || items.iter().any(|i| !named(i, 2048)))
+                || (w.kind == "preset"
+                    && (!w.command.as_deref().is_some_and(|t| {
+                        t == "audio.app.volume.set" || crate::command::numeric(t)
+                    }) || !w.value.is_some_and(|v| (0.0..=100.).contains(&v))))
+                || (w.kind == "launch"
+                    && !w
+                        .target
+                        .as_deref()
+                        .is_some_and(crate::command::launch_target))
                 || w.text.as_ref().is_some_and(|v| !fits(v, 500))
                 || w.target.as_ref().is_some_and(|v| !fits(v, 2048))
                 || !matches!(w.accent.as_str(), "mint" | "blue" | "violet" | "amber")
@@ -267,6 +282,11 @@ impl DeckStore {
             ));
         }
         validate(p)?;
+        // Preserve BOM, whitespace and omitted legacy defaults on an unchanged save.
+        if settings::load::<DeckProfile>(&self.path)?.as_ref() == Some(p) {
+            self.has_saved_file = true;
+            return Ok(());
+        }
         settings::save(&self.path, serde_json::to_vec_pretty(p)?)?;
         self.has_saved_file = true;
         Ok(())

@@ -25,7 +25,27 @@ fn disk_records() {
 }
 #[test]
 fn reply_and_computed_color() {
-    let reply = golden::<Reply>(include_str!("fixtures/reply.json"));
+    let reply: Reply = serde_json::from_str(include_str!("fixtures/reply.json")).unwrap();
+    let devices = &reply.state.as_ref().unwrap().devices;
+    assert!(
+        devices.apps.is_empty()
+            && devices.media.is_none()
+            && devices.power.is_none()
+            && !devices.keep_awake
+    );
+    let mut expected: Value = serde_json::from_str(include_str!("fixtures/reply.json")).unwrap();
+    let d = &mut expected["State"]["Devices"];
+    d["Apps"] = json!([]);
+    d["Media"] = Value::Null;
+    d["Power"] = Value::Null;
+    d["KeepAwake"] = json!(false);
+    for item in d["Displays"].as_array_mut().unwrap() {
+        item["HdrSupported"] = json!(false)
+    }
+    assert_eq!(
+        serde_json::from_slice::<Value>(&serde_json::to_vec(&reply).unwrap()).unwrap(),
+        expected
+    );
     let mut color = reply.state.unwrap().devices.displays.remove(0).color;
     color.sdr_white_nits = Some(90.);
     assert_eq!(serde_json::to_value(&color).unwrap()["SdrPercent"], 2.5);
@@ -69,4 +89,24 @@ fn installed_deck_read_only() {
     let p = store.load();
     assert!(store.has_saved_file() && store.load_error().is_none());
     deck::validate(&p).unwrap();
+}
+
+#[test]
+fn deck_bytes() {
+    let raw = include_bytes!("fixtures/deck.json");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("deck.json");
+    std::fs::write(&path, raw).unwrap();
+    let mut store = deck::DeckStore::new(dir.path());
+    let p = store.load();
+    // Compare the full encoder output with the fixture's checkout line endings.
+    let lf = serde_json::to_string_pretty(&p).unwrap() + "\n";
+    let encoded = if raw.ends_with(b"\r\n") {
+        lf.replace('\n', "\r\n")
+    } else {
+        lf
+    };
+    assert_eq!(encoded.as_bytes(), raw);
+    store.save(&p).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), raw);
 }

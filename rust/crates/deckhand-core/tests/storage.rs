@@ -10,7 +10,7 @@ fn default_and_generated_decks() {
     validate(&p).unwrap();
     assert_eq!(
         p.pages.iter().map(|p| p.position).collect::<Vec<_>>(),
-        [-1, 0, 1]
+        [0, 1]
     );
     let restored: DeckProfile = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
     validate(&restored).unwrap();
@@ -18,40 +18,40 @@ fn default_and_generated_decks() {
     let state = SimulatedAdapter::default().read().unwrap();
     let generated = create_from_devices(&state);
     validate(&generated).unwrap();
-    let widgets = &generated.pages[1].widgets;
+    let widgets = &generated.pages[0].widgets;
     assert!(widgets.iter().any(|w| w.kind == "output-volume"));
-    for kind in ["display-brightness", "display-sdr"] {
+    for kind in ["display-brightness", "hdr"] {
         assert!(
             widgets
                 .iter()
                 .any(|w| w.kind == kind && w.target.as_deref() == Some("demo-display"))
         );
     }
-    assert_eq!(default_size("display-sdr"), (2, 2));
+    assert_eq!(default_size("display-sdr", 8), (4, 1));
     assert_eq!(widgets.last().unwrap().height, 1);
 }
 
 #[test]
 fn immutable_edits_and_grid_bounds() {
     let p = create_default();
-    let home = &p.pages[1];
+    let home = &p.pages[0];
     let w = &home.widgets[0];
-    assert_eq!(find_space(home, 4, 2, 2).unwrap(), Some((0, 2)));
-    let moved = update_widget(&p, &home.id, DeckWidget { y: 2, ..w.clone() }).unwrap();
-    assert_eq!(p.pages[1].widgets[0].y, 0);
+    assert_eq!(find_space(home, 4, 2, 2).unwrap(), Some((2, 4)));
+    let moved = update_widget(&p, &home.id, DeckWidget { y: 5, ..w.clone() }).unwrap();
+    assert_eq!(p.pages[0].widgets[0].y, 0);
     assert!(
-        moved.pages[1]
+        moved.pages[0]
             .widgets
             .iter()
-            .any(|a| a.id == w.id && a.y == 2)
+            .any(|a| a.id == w.id && a.y == 5)
     );
     assert_eq!(
-        remove_widget(&moved, &home.id, &w.id).unwrap().pages[1]
+        remove_widget(&moved, &home.id, &w.id).unwrap().pages[0]
             .widgets
             .len(),
-        2
+        5
     );
-    for (x, width) in [(2, 2), (i32::MAX, i32::MAX)] {
+    for (x, width) in [(3, 2), (i32::MAX, i32::MAX)] {
         assert!(
             update_widget(
                 &p,
@@ -66,7 +66,7 @@ fn immutable_edits_and_grid_bounds() {
         );
     }
     let mut wide = p.clone();
-    wide.pages[1].columns = Some(6);
+    wide.pages[0].columns = Some(8);
     let shifted = update_widget(
         &wide,
         &home.id,
@@ -76,8 +76,8 @@ fn immutable_edits_and_grid_bounds() {
         },
     )
     .unwrap();
-    assert_eq!(shifted.pages[1].widgets.last().unwrap().x, 4);
-    wide.pages[1].columns = Some(1);
+    assert_eq!(shifted.pages[0].widgets.last().unwrap().x, 4);
+    wide.pages[0].columns = Some(1);
     assert!(validate(&wide).is_err());
     assert!(
         validate(&DeckProfile {
@@ -93,8 +93,8 @@ fn immutable_edits_and_grid_bounds() {
         })
         .is_err()
     );
-    wide.pages[1].columns = None;
-    wide.pages[0].position = 0;
+    wide.pages[0].columns = None;
+    wide.pages[1].position = 0;
     assert!(validate(&wide).is_err());
 }
 
@@ -108,12 +108,12 @@ fn deck_restore_and_preserve_corruption() {
         &p,
         &p.home_page_id,
         DeckWidget {
-            y: 2,
-            ..p.pages[1].widgets[0].clone()
+            y: 5,
+            ..p.pages[0].widgets[0].clone()
         },
     )
     .unwrap();
-    custom.home_page_id = p.pages[0].id.clone();
+    custom.home_page_id = p.pages[1].id.clone();
     store.save(&custom).unwrap();
     assert!(store.has_saved_file());
     assert_eq!(DeckStore::new(dir.path()).load(), custom);
