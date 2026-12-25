@@ -52,7 +52,7 @@
       {#if !compact}
         <span class="meta-text">{display.Name}</span>
       {/if}
-      <span class="tag" class:tag--ochre={display.Color.Mode === "HDR"}>
+      <span class={["tag", { "tag--ochre": display.Color.Mode === "HDR" }]}>
         {display.Color.Mode === "Unknown" ? "—" : display.Color.Mode}
       </span>
     {/if}

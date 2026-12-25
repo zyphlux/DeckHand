@@ -65,7 +65,7 @@
     <div class="sub-text">下一切换：{upcoming?.Name ?? ""}</div>
     <div class="cycle-pips" aria-hidden="true">
       {#each ring as dev (dev.Id)}
-        <span class="cycle-pip" class:is-current={dev.IsDefault}></span>
+        <span class={["cycle-pip", { "is-current": dev.IsDefault }]}></span>
       {/each}
     </div>
   {/if}

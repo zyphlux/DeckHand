@@ -262,11 +262,15 @@
 {#key flipSeq}
   <div
     bind:this={gridEl}
-    class="deck-grid"
-    class:is-editing={editing}
-    class:is-drag-over={dragOverActive}
-    class:is-flipping-next={flipDir === "next"}
-    class:is-flipping-prev={flipDir === "prev"}
+    class={[
+      "deck-grid",
+      {
+        "is-editing": editing,
+        "is-drag-over": dragOverActive,
+        "is-flipping-next": flipDir === "next",
+        "is-flipping-prev": flipDir === "prev",
+      },
+    ]}
     style="--deck-cols: {columns}"
     role="region"
     aria-label="控制模块网格"
@@ -284,8 +288,7 @@
 
     {#if drag && drag.moved}
       <div
-        class="drag-ghost"
-        class:is-invalid={!drag.valid}
+        class={["drag-ghost", { "is-invalid": !drag.valid }]}
         style="grid-column: {drag.targetX + 1} / span {drag.targetW}; grid-row: {drag.targetY + 1} / span {drag.targetH};"
         aria-hidden="true"
       >

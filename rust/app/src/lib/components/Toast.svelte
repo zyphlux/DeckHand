@@ -3,9 +3,13 @@
 </script>
 
 <div
-  class="toast"
-  class:is-visible={appStore.toastVisible}
-  class:is-error={appStore.toastError}
+  class={[
+    "toast",
+    {
+      "is-visible": appStore.toastVisible,
+      "is-error": appStore.toastError,
+    },
+  ]}
   role="status"
   aria-live="polite"
 >

@@ -25,6 +25,13 @@
   const currentIndex = $derived(pages.findIndex((p) => p.Id === activePageId));
   const canPrev = $derived(currentIndex > 0);
   const canNext = $derived(currentIndex >= 0 && currentIndex < pages.length - 1);
+  const pageItems = $derived(
+    pages.map((page) => ({
+      page,
+      active: page.Id === activePageId,
+      isHome: page.Id === homePageId,
+    }))
+  );
 
   function selectById(nextId: string): void {
     if (nextId === activePageId) return;
@@ -56,13 +63,10 @@
   {/if}
 
   <nav class="page-tabs" aria-label="控制面页面">
-    {#each pages as page (page.Id)}
-      {@const active = page.Id === activePageId}
-      {@const isHome = page.Id === homePageId}
+    {#each pageItems as { page, active, isHome } (page.Id)}
       <button
         type="button"
-        class="page-tab"
-        class:is-active={active}
+        class={["page-tab", { "is-active": active }]}
         aria-pressed={active}
         title={isHome ? "启动主页" : undefined}
         onclick={() => selectById(page.Id)}

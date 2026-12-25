@@ -110,8 +110,7 @@
               />
               <button
                 type="button"
-                class="btn btn--icon"
-                class:btn--muted-active={devices.Audio.Muted}
+                class={["btn", "btn--icon", { "btn--muted-active": devices.Audio.Muted }]}
                 title={devices.Audio.Muted ? "取消静音" : "静音"}
                 aria-label={devices.Audio.Muted ? "取消静音" : "静音"}
                 aria-pressed={devices.Audio.Muted}
@@ -133,7 +132,7 @@
             <div class="flyout-control">
               <div class="flyout-control__meta">
                 <span class="flyout-control__name">{disp.Name}</span>
-                <span class="tag" class:tag--ochre={disp.Color.Mode === "HDR"}>
+                <span class={["tag", { "tag--ochre": disp.Color.Mode === "HDR" }]}>
                   {disp.Color.Mode === "Unknown" ? "—" : disp.Color.Mode}
                 </span>
               </div>

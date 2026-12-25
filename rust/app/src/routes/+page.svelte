@@ -358,7 +358,7 @@
   <title>{currentPage ? `DeckHand · ${currentPage.Name}` : "DeckHand"}</title>
 </svelte:head>
 
-<section class="deck-shell" class:is-editing={editing} aria-label="控制面">
+<section class={["deck-shell", { "is-editing": editing }]} aria-label="控制面">
   <header class="topbar">
     <div class="topbar__left">
       <BrandMark size={24} hideXs={true} />
@@ -383,9 +383,13 @@
           title={appStore.connected ? `本地主机在线 · 更新于 ${appStore.observedText}` : (appStore.hostError ?? "连接主机中")}
         >
           <span
-            class="status-dot"
-            class:status-dot--danger={!appStore.connected && !appStore.loading}
-            class:status-dot--warn={appStore.loading}
+            class={[
+              "status-dot",
+              {
+                "status-dot--danger": !appStore.connected && !appStore.loading,
+                "status-dot--warn": appStore.loading,
+              },
+            ]}
             aria-hidden="true"
           ></span>
           <span class="host-pill__text">

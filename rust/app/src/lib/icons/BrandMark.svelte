@@ -7,7 +7,7 @@
   let { size = 24, hideXs = false }: Props = $props();
 </script>
 
-<span class="brand-mark" class:brand-mark--hide-xs={hideXs} aria-hidden="true">
+<span class={["brand-mark", { "brand-mark--hide-xs": hideXs }]} aria-hidden="true">
   <svg viewBox="0 0 28 28" width={size} height={size} fill="none">
     <rect
       x="1"

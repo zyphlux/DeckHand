@@ -10,6 +10,15 @@
   }
 
   let { devices }: Props = $props();
+
+  const displayItems = $derived(
+    devices.Displays.map((disp) => {
+      const isHdr = disp.Color.Mode === "HDR";
+      const canSdr =
+        isHdr && disp.Color.SdrPercent !== null && disp.Color.DevicePath !== null;
+      return { disp, isHdr, canSdr };
+    })
+  );
 </script>
 
 {#if devices.Displays.length === 0}
@@ -18,19 +27,17 @@
   </article>
 {:else}
   <div class="studio-grid">
-    {#each devices.Displays as disp (disp.Id)}
-      {@const isHdr = disp.Color.Mode === "HDR"}
-      {@const canSdr = isHdr && disp.Color.SdrPercent !== null && disp.Color.DevicePath !== null}
+    {#each displayItems as { disp, isHdr, canSdr } (disp.Id)}
       <article class="panel">
         <div class="panel__head">
           <div class="panel__title-group">
-            <span class="panel__icon" class:panel__icon--ochre={isHdr}>
+            <span class={["panel__icon", { "panel__icon--ochre": isHdr }]}>
               <Icon name="display-sdr" />
             </span>
             <h2 class="panel__title">{disp.Name}</h2>
           </div>
           <div class="tag-row">
-            <span class="tag" class:tag--ochre={isHdr}>
+            <span class={["tag", { "tag--ochre": isHdr }]}>
               {disp.Color.Mode === "Unknown" ? "色彩未知" : disp.Color.Mode}
             </span>
             <span class="tag tabular">{disp.Width}×{disp.Height}</span>

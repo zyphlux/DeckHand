@@ -8,6 +8,11 @@
 
   let { onAddKind }: Props = $props();
 
+  const paletteItems = DECK_KINDS.map((kind) => ({
+    kind,
+    label: getKindMeta(kind).label,
+  }));
+
   function handleDragStart(kind: string, e: DragEvent): void {
     if (!e.dataTransfer) return;
     e.dataTransfer.setData("text/deckhand-kind", kind);
@@ -19,18 +24,17 @@
 <footer class="palette-bar" aria-label="添加模块">
   <span class="palette-bar__label">添加模块</span>
   <div class="palette-list">
-    {#each DECK_KINDS as kind (kind)}
-      {@const meta = getKindMeta(kind)}
+    {#each paletteItems as item (item.kind)}
       <button
         type="button"
         class="palette-chip"
         draggable="true"
         title="点击添加，或拖到网格空位"
-        onclick={() => onAddKind(kind)}
-        ondragstart={(e) => handleDragStart(kind, e)}
+        onclick={() => onAddKind(item.kind)}
+        ondragstart={(e) => handleDragStart(item.kind, e)}
       >
-        <Icon name={kind} size="sm" />
-        <span>{meta.label}</span>
+        <Icon name={item.kind} size="sm" />
+        <span>{item.label}</span>
       </button>
     {/each}
   </div>

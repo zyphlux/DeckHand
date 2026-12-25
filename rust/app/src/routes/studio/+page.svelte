@@ -78,6 +78,12 @@
   const currentSection = $derived(
     SECTIONS.find((s) => s.key === activeSection) ?? SECTIONS[0]
   );
+  const sectionItems = $derived(
+    SECTIONS.map((sec) => ({
+      sec,
+      active: sec.key === activeSection,
+    }))
+  );
 
   async function handleRefresh(): Promise<void> {
     if (refreshing) return;
@@ -106,12 +112,10 @@
       </div>
 
       <nav class="studio-nav" aria-label="工作室分类">
-        {#each SECTIONS as sec (sec.key)}
-          {@const active = sec.key === activeSection}
+        {#each sectionItems as { sec, active } (sec.key)}
           <button
             type="button"
-            class="nav-item"
-            class:is-active={active}
+            class={["nav-item", { "is-active": active }]}
             aria-current={active ? "page" : undefined}
             onclick={() => (activeSection = sec.key)}
           >
@@ -128,9 +132,13 @@
       <div class="host-status-box">
         <div class="host-status-line">
           <span
-            class="status-dot"
-            class:status-dot--danger={!appStore.connected && !appStore.loading}
-            class:status-dot--warn={appStore.loading}
+            class={[
+              "status-dot",
+              {
+                "status-dot--danger": !appStore.connected && !appStore.loading,
+                "status-dot--warn": appStore.loading,
+              },
+            ]}
             aria-hidden="true"
           ></span>
           <span>
@@ -149,13 +157,17 @@
 
   <div class="studio-main">
     <nav class="studio-compact-nav" aria-label="工作室分类">
-      {#each SECTIONS as sec (sec.key)}
-        {@const active = sec.key === activeSection}
+      {#each sectionItems as { sec, active } (sec.key)}
         <button
           type="button"
-          class="btn compact-tab"
-          class:btn--primary={active}
-          class:btn--ghost={!active}
+          class={[
+            "btn",
+            "compact-tab",
+            {
+              "btn--primary": active,
+              "btn--ghost": !active,
+            },
+          ]}
           aria-current={active ? "page" : undefined}
           onclick={() => (activeSection = sec.key)}
         >

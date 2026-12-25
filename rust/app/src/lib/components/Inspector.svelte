@@ -223,7 +223,7 @@
   ></button>
 {/if}
 
-<aside class="inspector" class:is-sheet-open={sheetOpen} aria-label="模块属性">
+<aside class={["inspector", { "is-sheet-open": sheetOpen }]} aria-label="模块属性">
   <div class="inspector__head">
     <h2 class="inspector__title">模块属性</h2>
     <button
@@ -312,8 +312,7 @@
           {#each ACCENT_OPTIONS as opt (opt.key)}
             <button
               type="button"
-              class="swatch"
-              class:is-selected={accent === opt.key}
+              class={["swatch", { "is-selected": accent === opt.key }]}
               title={opt.label}
               aria-label={opt.label}
               aria-pressed={accent === opt.key}
