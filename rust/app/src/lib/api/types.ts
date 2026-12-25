@@ -1,6 +1,7 @@
 /**
- * Wire JSON types matching rust/crates/deckhand-core/src/model.rs
- * and contracts/local-ipc-v1.md. Field names are PascalCase.
+ * Wire JSON types matching rust/crates/deckhand-core/src/model.rs,
+ * contracts/local-ipc-v1.md, and docs/rust/02-quick-panel.md (v1.2).
+ * Field names are PascalCase.
  */
 
 export interface AudioItem {
@@ -15,6 +16,31 @@ export interface AudioSnapshot {
   Volume: number;
   Muted: boolean;
   Error: string | null;
+}
+
+export interface AppAudioItem {
+  Id: string;
+  Name: string;
+  ProcessName: string;
+  /** Percentage 0–100. */
+  Volume: number;
+  Muted: boolean;
+}
+
+export interface MediaState {
+  Title: string;
+  Artist: string;
+  App: string;
+  Playing: boolean;
+  CanPrevious: boolean;
+  CanNext: boolean;
+}
+
+export type PowerMode = "efficiency" | "balanced" | "performance";
+
+export interface PowerState {
+  Mode: PowerMode | string;
+  OnBattery: boolean;
 }
 
 export interface BluetoothItem {
@@ -45,6 +71,7 @@ export interface DisplayItem {
   Maximum: number;
   Error: string | null;
   Color: ColorState;
+  HdrSupported?: boolean;
 }
 
 export interface CommsSyncState {
@@ -87,6 +114,10 @@ export interface DeviceState {
   Scenes: SavedScene[];
   WorkflowError: string | null;
   CommsSync: CommsSyncState | null;
+  Apps?: AppAudioItem[];
+  Media?: MediaState | null;
+  Power?: PowerState | null;
+  KeepAwake?: boolean;
 }
 
 export interface StateEnvelope {
@@ -131,16 +162,37 @@ export type DeckWidgetKind =
   | "input-volume"
   | "audio-device"
   | "audio-cycle"
+  | "output-picker"
+  | "input-picker"
+  | "app-volume"
+  | "mixer"
   | "display-brightness"
   | "display-sdr"
+  | "hdr"
+  | "media"
+  | "power-mode"
+  | "keep-awake"
+  | "bluetooth"
+  | "lock"
+  | "screen-off"
   | "action"
   | "scene"
-  | "bluetooth"
+  | "launch"
+  | "preset"
   | "clock"
   | "performance"
   | "note";
 
-export type DeckAccent = "mint" | "blue" | "violet" | "amber";
+export type DeckAccent = "auto" | "mint" | "blue" | "violet" | "amber";
+
+export type ResolvedAccent = "blue" | "mint" | "amber" | "violet" | "neutral";
+
+export type PresetCommand =
+  | "audio.volume.set"
+  | "audio.input.volume.set"
+  | "display.brightness.set"
+  | "display.sdrWhiteLevel.set"
+  | "audio.app.volume.set";
 
 export interface DeckWidget {
   Id: string;
@@ -153,6 +205,12 @@ export interface DeckWidget {
   Target: string | null;
   Text: string | null;
   Accent: DeckAccent | string;
+  Icon?: string | null;
+  ShowLabel?: boolean | null;
+  ShowValue?: boolean | null;
+  Items?: string[] | null;
+  Command?: PresetCommand | string | null;
+  Value?: number | null;
 }
 
 export interface DeckPage {
@@ -168,4 +226,19 @@ export interface DeckProfile {
   HomePageId: string;
   Columns: number;
   Pages: DeckPage[];
+  FlyoutPageId?: string | null;
+}
+
+export type UiLanguageSetting = "zh-CN" | "en" | null;
+export type UiLocale = "zh-CN" | "en";
+export type UiThemeSetting = "dark" | "light" | null;
+
+export interface UiSettings {
+  Version: number;
+  Language: UiLanguageSetting;
+  Theme: UiThemeSetting;
+}
+
+export interface UiSettingsView extends UiSettings {
+  EffectiveLanguage: UiLocale;
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { appStore } from "$lib/state/app.svelte";
+  import { formatTimeLong, t } from "$lib/i18n/index.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   $effect(() => {
@@ -32,11 +33,10 @@
       : null
   );
   const sampledTime = $derived.by(() => {
-    if (!m?.ObservedAt) return "正在采样…";
+    if (!m?.ObservedAt) return t("studio.performance.sampling");
     const d = new Date(m.ObservedAt);
-    if (Number.isNaN(d.getTime())) return "正在采样…";
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `采样于 ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    if (Number.isNaN(d.getTime())) return t("studio.performance.sampling");
+    return t("studio.performance.sampledAt", { time: formatTimeLong(d) });
   });
 </script>
 
@@ -46,7 +46,7 @@
       <span class="panel__icon">
         <Icon name="performance" />
       </span>
-      <h2 class="panel__title">实时性能</h2>
+      <h2 class="panel__title">{t("studio.performance.title")}</h2>
     </div>
     <span class="tag tabular">{sampledTime}</span>
   </div>
@@ -60,7 +60,7 @@
 
   <div class="metric-grid">
     <div class="metric-box">
-      <span class="metric-box__label">处理器</span>
+      <span class="metric-box__label">{t("studio.performance.cpu")}</span>
       <div class="metric-box__readout">
         <span class="metric-box__val tabular">{cpuPct !== null ? cpuPct.toFixed(1) : "—"}</span>
         <span class="metric-box__unit">%</span>
@@ -71,7 +71,7 @@
     </div>
 
     <div class="metric-box">
-      <span class="metric-box__label">内存</span>
+      <span class="metric-box__label">{t("studio.performance.memory")}</span>
       <div class="metric-box__readout">
         <span class="metric-box__val tabular">{memUsedGb ?? "—"}</span>
         <span class="metric-box__unit">{memTotalGb ? `/ ${memTotalGb} GB` : "GB"}</span>
@@ -82,7 +82,7 @@
     </div>
 
     <div class="metric-box">
-      <span class="metric-box__label">网络下行</span>
+      <span class="metric-box__label">{t("studio.performance.netDown")}</span>
       <div class="metric-box__readout">
         <span class="metric-box__val tabular">{rxKb ?? "—"}</span>
         <span class="metric-box__unit">KB/s</span>
@@ -90,7 +90,7 @@
     </div>
 
     <div class="metric-box">
-      <span class="metric-box__label">网络上行</span>
+      <span class="metric-box__label">{t("studio.performance.netUp")}</span>
       <div class="metric-box__readout">
         <span class="metric-box__val tabular">{txKb ?? "—"}</span>
         <span class="metric-box__unit">KB/s</span>
@@ -99,14 +99,14 @@
   </div>
 
   <div class="panel__foot">
-    <p class="panel__prose">每 2 秒更新，网络数值为活动接口合计。</p>
+    <p class="panel__prose">{t("studio.performance.footerNote")}</p>
     <button
       type="button"
       class="btn btn--ghost"
-      onclick={() => void appStore.pinToDeck("performance", null, "系统负载")}
+      onclick={() => void appStore.pinToDeck("performance", null, t("kinds.performance.label"))}
     >
       <Icon name="pin" size="sm" />
-      <span>固定到控制面</span>
+      <span>{t("common.pinToDeck")}</span>
     </button>
   </div>
 </article>

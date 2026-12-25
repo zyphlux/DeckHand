@@ -8,13 +8,25 @@ import type {
   Command,
   DeckProfile,
   DeviceState,
+  MediaState,
   MetricsSnapshot,
   Reply,
   SavedAction,
   SavedScene,
   StateEnvelope,
+  UiLanguageSetting,
+  UiLocale,
+  UiSettings,
+  UiSettingsView,
+  UiThemeSetting,
 } from "$lib/api/types";
-import { cloneProfile, newUuid, validateDeck } from "$lib/deck/rules";
+import {
+  cleanProfile,
+  cloneProfile,
+  isValidLaunchTarget,
+  newUuid,
+  validateDeck,
+} from "$lib/deck/rules";
 
 export interface SendExtra {
   action?: SavedAction;
@@ -33,6 +45,62 @@ export interface DeckHandClient {
   loadDeck(): Promise<DeckProfile>;
   saveDeck(profile: DeckProfile): Promise<void>;
   onState(cb: (state: StateEnvelope) => void): Promise<() => void>;
+  loadUiSettings(): Promise<UiSettingsView>;
+  saveUiSettings(settings: UiSettings): Promise<void>;
+  onUiSettings(cb: (settings: UiSettingsView) => void): Promise<() => void>;
+}
+
+const UI_SETTINGS_STORAGE_KEY = "deckhand.ui-settings";
+const LEGACY_THEME_STORAGE_KEY = "deckhand.theme";
+
+function resolveEffectiveLanguage(language: UiLanguageSetting): UiLocale {
+  if (language === "zh-CN") return "zh-CN";
+  if (language === "en") return "en";
+  if (typeof navigator !== "undefined" && typeof navigator.language === "string") {
+    if (navigator.language.toLowerCase().startsWith("zh")) {
+      return "zh-CN";
+    }
+  }
+  return "en";
+}
+
+function isValidLanguageSetting(value: unknown): value is UiLanguageSetting {
+  return value === null || value === "zh-CN" || value === "en";
+}
+
+function isValidThemeSetting(value: unknown): value is UiThemeSetting {
+  return value === null || value === "dark" || value === "light";
+}
+
+function readStoredUiSettings(): UiSettings {
+  const defaults: UiSettings = { Version: 1, Language: null, Theme: null };
+  if (typeof window === "undefined") return defaults;
+  try {
+    const raw = window.localStorage.getItem(UI_SETTINGS_STORAGE_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        const rec = parsed as Record<string, unknown>;
+        const language = rec.Language === undefined ? null : rec.Language;
+        const theme = rec.Theme === undefined ? null : rec.Theme;
+        if (
+          rec.Version === 1 &&
+          isValidLanguageSetting(language) &&
+          isValidThemeSetting(theme)
+        ) {
+          return { Version: 1, Language: language, Theme: theme };
+        }
+      }
+      return defaults;
+    }
+    const legacyTheme = window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
+    if (legacyTheme === "dark" || legacyTheme === "light") {
+      return { Version: 1, Language: null, Theme: legacyTheme };
+    }
+  } catch {
+    // Broken or inaccessible storage falls back to defaults.
+  }
+  return defaults;
 }
 
 function deepClone<T>(value: T): T {
@@ -43,65 +111,91 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const MOCK_PLAYLIST: readonly Omit<MediaState, "Playing">[] = [
+  {
+    Title: "Nightcall",
+    Artist: "Kavinsky",
+    App: "Apple Music",
+    CanPrevious: true,
+    CanNext: true,
+  },
+  {
+    Title: "Resonance",
+    Artist: "HOME",
+    App: "Apple Music",
+    CanPrevious: true,
+    CanNext: true,
+  },
+  {
+    Title: "Midnight City",
+    Artist: "M83",
+    App: "Apple Music",
+    CanPrevious: true,
+    CanNext: true,
+  },
+];
+
 function makeInitialDevices(): DeviceState {
   return {
     Audio: {
       Devices: [
-        { Id: "out-dac", Name: "扬声器 (USB DAC)", IsDefault: true },
-        { Id: "out-xm5", Name: "WH-1000XM5 耳机", IsDefault: false },
-        { Id: "out-mon", Name: "Studio Display 音频", IsDefault: false },
+        { Id: "out-dac", Name: "Speakers (Realtek USB Audio)", IsDefault: true },
+        { Id: "out-razer", Name: "Razer BlackShark V2 Pro (Razer BlackShark V2 Pro)", IsDefault: false },
+        { Id: "out-mon", Name: "Odyssey G81SF (NVIDIA High Definition Audio)", IsDefault: false },
       ],
-      Volume: 0.68,
+      Volume: 0.42,
       Muted: false,
       Error: null,
     },
     Input: {
       Devices: [
-        { Id: "in-mv7", Name: "Shure MV7 USB", IsDefault: true },
-        { Id: "in-arr", Name: "阵列麦克风 (Realtek)", IsDefault: false },
+        { Id: "in-quadcast", Name: "Microphone (HyperX QuadCast S)", IsDefault: true },
+        { Id: "in-razer", Name: "Razer BlackShark V2 Pro (Mic)", IsDefault: false },
       ],
-      Volume: 0.82,
+      Volume: 0.72,
       Muted: false,
       Error: null,
     },
     Displays: [
       {
         Id: "disp-main",
-        Name: "Studio Display 5K",
+        Name: "Odyssey G81SF",
         Left: 0,
-        Top: 0,
-        Width: 5120,
-        Height: 2880,
-        BrightnessSupported: true,
-        Minimum: 0,
-        Current: 76,
-        Maximum: 100,
-        Error: null,
-        Color: {
-          Mode: "HDR",
-          HdrSupported: true,
-          SdrWhiteNits: 328,
-          Error: null,
-          DevicePath: "disp-main",
-          FriendlyName: "Studio Display 5K",
-          SdrPercent: 62,
-        },
-      },
-      {
-        Id: "disp-side",
-        Name: "LG 27GN950",
-        Left: 5120,
         Top: 0,
         Width: 3840,
         Height: 2160,
         BrightnessSupported: true,
         Minimum: 0,
-        Current: 52,
+        Current: 58,
         Maximum: 100,
         Error: null,
+        HdrSupported: true,
+        Color: {
+          Mode: "HDR",
+          HdrSupported: true,
+          SdrWhiteNits: 260,
+          Error: null,
+          DevicePath: "disp-main",
+          FriendlyName: "Odyssey G81SF",
+          SdrPercent: 45,
+        },
+      },
+      {
+        Id: "disp-side",
+        Name: "LG 27GN950",
+        Left: 3840,
+        Top: 0,
+        Width: 2560,
+        Height: 1440,
+        BrightnessSupported: true,
+        Minimum: 0,
+        Current: 44,
+        Maximum: 100,
+        Error: null,
+        HdrSupported: false,
         Color: {
           Mode: "SDR",
-          HdrSupported: true,
+          HdrSupported: false,
           SdrWhiteNits: null,
           Error: null,
           DevicePath: "disp-side",
@@ -136,10 +230,10 @@ function makeInitialDevices(): DeviceState {
         Id: "b2222222-2222-4222-8222-222222222201",
         Name: "夜间护眼",
         Steps: [
-          { Type: "audio.output.set", ResourceId: "out-xm5", Value: null },
-          { Type: "audio.volume.set", ResourceId: null, Value: 36 },
-          { Type: "display.brightness.set", ResourceId: "disp-main", Value: 38 },
-          { Type: "display.brightness.set", ResourceId: "disp-side", Value: 30 },
+          { Type: "audio.output.set", ResourceId: "out-razer", Value: null },
+          { Type: "audio.volume.set", ResourceId: null, Value: 32 },
+          { Type: "display.brightness.set", ResourceId: "disp-main", Value: 36 },
+          { Type: "display.brightness.set", ResourceId: "disp-side", Value: 28 },
         ],
       },
       {
@@ -156,22 +250,63 @@ function makeInitialDevices(): DeviceState {
     CommsSync: {
       Output: true,
       Input: true,
-      OutputDevice: "扬声器 (USB DAC)",
-      InputDevice: "Shure MV7 USB",
-      ExternalService: true,
+      OutputDevice: "Speakers (Realtek USB Audio)",
+      InputDevice: "Microphone (HyperX QuadCast S)",
+      ExternalService: false,
       Error: null,
     },
+    Apps: [
+      {
+        Id: "Discord.exe",
+        Name: "Discord",
+        ProcessName: "Discord.exe",
+        Volume: 82,
+        Muted: false,
+      },
+      {
+        Id: "AppleMusic.exe",
+        Name: "Apple Music",
+        ProcessName: "AppleMusic.exe",
+        Volume: 64,
+        Muted: false,
+      },
+      {
+        Id: "chrome.exe",
+        Name: "Chrome",
+        ProcessName: "chrome.exe",
+        Volume: 48,
+        Muted: false,
+      },
+      {
+        Id: "Cyberpunk2077.exe",
+        Name: "Cyberpunk 2077",
+        ProcessName: "Cyberpunk2077.exe",
+        Volume: 90,
+        Muted: false,
+      },
+    ],
+    Media: {
+      ...MOCK_PLAYLIST[0],
+      Playing: true,
+    },
+    Power: {
+      Mode: "balanced",
+      OnBattery: false,
+    },
+    KeepAwake: false,
   };
 }
 
 function makeInitialDeck(): DeckProfile {
   const homeId = "48a4a452-ea2b-426c-98ce-ffdae9373610";
-  const workId = "59b5b563-fb3c-437d-89df-00ebf0484721";
-  const nightId = "6ac6c674-0c4d-448e-9ae0-11fc01595832";
+  const mixerId = "59b5b563-fb3c-437d-89df-00ebf0484721";
+  const quickId = "6ac6c674-0c4d-448e-9ae0-11fc01595832";
+  const trayId = "7bd7d785-1d5e-459f-ab01-220d126a6943";
 
   return {
     Version: 1,
     HomePageId: homeId,
+    FlyoutPageId: trayId,
     Columns: 4,
     Pages: [
       {
@@ -183,222 +318,318 @@ function makeInitialDeck(): DeckProfile {
           {
             Id: "10000000-0000-4000-8000-000000000001",
             Kind: "output-volume",
-            Title: "输出音量",
+            Title: "",
             X: 0,
             Y: 0,
-            Width: 2,
+            Width: 4,
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "blue",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000002",
-            Kind: "clock",
-            Title: "此刻",
-            X: 2,
-            Y: 0,
-            Width: 1,
-            Height: 1,
-            Target: null,
-            Text: null,
-            Accent: "blue",
-          },
-          {
-            Id: "10000000-0000-4000-8000-000000000003",
-            Kind: "performance",
-            Title: "系统负载",
-            X: 3,
-            Y: 0,
-            Width: 1,
-            Height: 1,
-            Target: null,
-            Text: null,
-            Accent: "mint",
-          },
-          {
-            Id: "10000000-0000-4000-8000-000000000004",
             Kind: "display-brightness",
-            Title: "主屏亮度",
+            Title: "",
             X: 0,
             Y: 1,
-            Width: 2,
+            Width: 4,
             Height: 1,
             Target: "disp-main",
             Text: null,
-            Accent: "amber",
+            Accent: "auto",
+          },
+          {
+            Id: "10000000-0000-4000-8000-000000000003",
+            Kind: "output-picker",
+            Title: "",
+            X: 0,
+            Y: 2,
+            Width: 4,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
+          },
+          {
+            Id: "10000000-0000-4000-8000-000000000004",
+            Kind: "media",
+            Title: "",
+            X: 0,
+            Y: 3,
+            Width: 4,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000005",
-            Kind: "audio-cycle",
-            Title: "循环输出",
-            X: 2,
-            Y: 1,
+            Kind: "hdr",
+            Title: "HDR",
+            X: 0,
+            Y: 4,
             Width: 1,
             Height: 1,
-            Target: null,
+            Target: "disp-main",
             Text: null,
-            Accent: "blue",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000006",
-            Kind: "input-volume",
-            Title: "麦克风",
-            X: 3,
-            Y: 1,
+            Kind: "keep-awake",
+            Title: "",
+            X: 1,
+            Y: 4,
             Width: 1,
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "mint",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000007",
             Kind: "bluetooth",
-            Title: "蓝牙音频",
-            X: 0,
-            Y: 2,
+            Title: "",
+            X: 2,
+            Y: 4,
             Width: 1,
             Height: 1,
             Target: "bt-iphone",
             Text: null,
-            Accent: "mint",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000008",
             Kind: "scene",
-            Title: "场景",
-            X: 1,
-            Y: 2,
+            Title: "",
+            X: 3,
+            Y: 4,
             Width: 1,
             Height: 1,
             Target: "b2222222-2222-4222-8222-222222222201",
             Text: null,
-            Accent: "violet",
+            Accent: "auto",
           },
           {
             Id: "10000000-0000-4000-8000-000000000009",
-            Kind: "action",
-            Title: "快捷操作",
+            Kind: "power-mode",
+            Title: "",
+            X: 0,
+            Y: 5,
+            Width: 4,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
+          },
+        ],
+      },
+      {
+        Id: mixerId,
+        Name: "混音",
+        Position: 1,
+        Columns: 4,
+        Widgets: [
+          {
+            Id: "20000000-0000-4000-8000-000000000001",
+            Kind: "mixer",
+            Title: "",
+            X: 0,
+            Y: 0,
+            Width: 4,
+            Height: 3,
+            Target: null,
+            Text: null,
+            Accent: "auto",
+          },
+          {
+            Id: "20000000-0000-4000-8000-000000000002",
+            Kind: "input-volume",
+            Title: "",
+            X: 0,
+            Y: 3,
+            Width: 4,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
+          },
+          {
+            Id: "20000000-0000-4000-8000-000000000003",
+            Kind: "input-picker",
+            Title: "",
+            X: 0,
+            Y: 4,
+            Width: 4,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
+          },
+        ],
+      },
+      {
+        Id: quickId,
+        Name: "快捷",
+        Position: 2,
+        Columns: 4,
+        Widgets: [
+          {
+            Id: "30000000-0000-4000-8000-000000000001",
+            Kind: "display-sdr",
+            Title: "",
+            X: 0,
+            Y: 0,
+            Width: 4,
+            Height: 1,
+            Target: "disp-main",
+            Text: null,
+            Accent: "auto",
+          },
+          {
+            Id: "30000000-0000-4000-8000-000000000002",
+            Kind: "preset",
+            Title: "",
+            X: 0,
+            Y: 1,
+            Width: 1,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
+            Command: "audio.volume.set",
+            Value: 30,
+          },
+          {
+            Id: "30000000-0000-4000-8000-000000000003",
+            Kind: "lock",
+            Title: "",
+            X: 1,
+            Y: 1,
+            Width: 1,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
+          },
+          {
+            Id: "30000000-0000-4000-8000-000000000004",
+            Kind: "screen-off",
+            Title: "",
             X: 2,
+            Y: 1,
+            Width: 1,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
+          },
+          {
+            Id: "30000000-0000-4000-8000-000000000005",
+            Kind: "launch",
+            Title: "声音设置",
+            X: 3,
+            Y: 1,
+            Width: 1,
+            Height: 1,
+            Target: "ms-settings:sound",
+            Text: null,
+            // Explicit colour override (launch defaults to violet) for demonstration.
+            Accent: "blue",
+            Icon: "settings",
+          },
+          {
+            Id: "30000000-0000-4000-8000-000000000006",
+            Kind: "action",
+            Title: "",
+            X: 0,
             Y: 2,
             Width: 1,
             Height: 1,
             Target: "a1111111-1111-4111-8111-111111111101",
             Text: null,
-            Accent: "blue",
+            Accent: "auto",
           },
           {
-            Id: "10000000-0000-4000-8000-000000000010",
-            Kind: "note",
-            Title: "桌面临时备忘",
-            X: 3,
+            Id: "30000000-0000-4000-8000-000000000007",
+            Kind: "audio-cycle",
+            Title: "",
+            X: 1,
             Y: 2,
             Width: 1,
             Height: 1,
             Target: null,
-            Text: "晚间会议前切回耳机，并将主屏亮度降至 55%。",
-            Accent: "amber",
+            Text: null,
+            Accent: "auto",
+          },
+          {
+            Id: "30000000-0000-4000-8000-000000000008",
+            Kind: "performance",
+            Title: "",
+            X: 2,
+            Y: 2,
+            Width: 2,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
           },
         ],
       },
       {
-        Id: workId,
-        Name: "工作",
-        Position: 1,
-        Columns: 3,
+        Id: trayId,
+        Name: "托盘",
+        Position: 3,
+        Columns: 4,
         Widgets: [
           {
-            Id: "20000000-0000-4000-8000-000000000001",
-            Kind: "display-sdr",
-            Title: "HDR 下 SDR 亮度",
-            X: 0,
-            Y: 0,
-            Width: 2,
-            Height: 1,
-            Target: "disp-main",
-            Text: null,
-            Accent: "amber",
-          },
-          {
-            Id: "20000000-0000-4000-8000-000000000002",
-            Kind: "audio-device",
-            Title: "切换输出",
-            X: 2,
-            Y: 0,
-            Width: 1,
-            Height: 1,
-            Target: "out-xm5",
-            Text: null,
-            Accent: "blue",
-          },
-          {
-            Id: "20000000-0000-4000-8000-000000000003",
-            Kind: "display-brightness",
-            Title: "副屏亮度",
-            X: 0,
-            Y: 1,
-            Width: 2,
-            Height: 1,
-            Target: "disp-side",
-            Text: null,
-            Accent: "amber",
-          },
-          {
-            Id: "20000000-0000-4000-8000-000000000004",
-            Kind: "scene",
-            Title: "场景",
-            X: 2,
-            Y: 1,
-            Width: 1,
-            Height: 1,
-            Target: "b2222222-2222-4222-8222-222222222202",
-            Text: null,
-            Accent: "violet",
-          },
-        ],
-      },
-      {
-        Id: nightId,
-        Name: "夜间",
-        Position: 2,
-        Columns: 2,
-        Widgets: [
-          {
-            Id: "30000000-0000-4000-8000-000000000001",
+            Id: "40000000-0000-4000-8000-000000000001",
             Kind: "output-volume",
-            Title: "夜间音量",
+            Title: "",
             X: 0,
             Y: 0,
-            Width: 2,
+            Width: 4,
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "blue",
+            Accent: "auto",
           },
           {
-            Id: "30000000-0000-4000-8000-000000000002",
-            Kind: "scene",
-            Title: "场景",
+            Id: "40000000-0000-4000-8000-000000000002",
+            Kind: "output-picker",
+            Title: "",
             X: 0,
             Y: 1,
-            Width: 1,
-            Height: 1,
-            Target: "b2222222-2222-4222-8222-222222222201",
-            Text: null,
-            Accent: "violet",
-          },
-          {
-            Id: "30000000-0000-4000-8000-000000000003",
-            Kind: "clock",
-            Title: "此刻",
-            X: 1,
-            Y: 1,
-            Width: 1,
+            Width: 4,
             Height: 1,
             Target: null,
             Text: null,
-            Accent: "blue",
+            Accent: "auto",
+          },
+          {
+            Id: "40000000-0000-4000-8000-000000000003",
+            Kind: "input-volume",
+            Title: "",
+            X: 0,
+            Y: 2,
+            Width: 4,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
+          },
+          {
+            Id: "40000000-0000-4000-8000-000000000004",
+            Kind: "media",
+            Title: "",
+            X: 0,
+            Y: 3,
+            Width: 4,
+            Height: 1,
+            Target: null,
+            Text: null,
+            Accent: "auto",
           },
         ],
       },
@@ -412,7 +643,9 @@ export class MockClient implements DeckHandClient {
   private devices: DeviceState = makeInitialDevices();
   private deck: DeckProfile = makeInitialDeck();
   private listeners = new Set<(state: StateEnvelope) => void>();
+  private uiSettingsListeners = new Set<(settings: UiSettingsView) => void>();
   private metricsTick = 0;
+  private mediaTrackIndex = 0;
 
   private envelope(): StateEnvelope {
     return {
@@ -459,17 +692,62 @@ export class MockClient implements DeckHandClient {
 
   async saveDeck(profile: DeckProfile): Promise<void> {
     await sleep(60);
-    const err = validateDeck(profile);
+    const cleaned = cleanProfile(profile);
+    const err = validateDeck(cleaned);
     if (err) {
       throw new Error(err);
     }
-    this.deck = cloneProfile(profile);
+    this.deck = cleaned;
   }
 
   async onState(cb: (state: StateEnvelope) => void): Promise<() => void> {
     this.listeners.add(cb);
     return () => {
       this.listeners.delete(cb);
+    };
+  }
+
+  async loadUiSettings(): Promise<UiSettingsView> {
+    const stored = readStoredUiSettings();
+    return {
+      ...stored,
+      EffectiveLanguage: resolveEffectiveLanguage(stored.Language),
+    };
+  }
+
+  async saveUiSettings(settings: UiSettings): Promise<void> {
+    if (
+      settings.Version !== 1 ||
+      !isValidLanguageSetting(settings.Language) ||
+      !isValidThemeSetting(settings.Theme)
+    ) {
+      throw new Error("界面设置无效");
+    }
+    const clean: UiSettings = {
+      Version: 1,
+      Language: settings.Language,
+      Theme: settings.Theme,
+    };
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(UI_SETTINGS_STORAGE_KEY, JSON.stringify(clean));
+      } catch {
+        // Ignore storage errors in restricted contexts.
+      }
+    }
+    const view: UiSettingsView = {
+      ...clean,
+      EffectiveLanguage: resolveEffectiveLanguage(clean.Language),
+    };
+    for (const cb of this.uiSettingsListeners) {
+      cb({ ...view });
+    }
+  }
+
+  async onUiSettings(cb: (settings: UiSettingsView) => void): Promise<() => void> {
+    this.uiSettingsListeners.add(cb);
+    return () => {
+      this.uiSettingsListeners.delete(cb);
     };
   }
 
@@ -480,7 +758,7 @@ export class MockClient implements DeckHandClient {
     extra?: SendExtra
   ): Promise<Reply> {
     const id = newUuid();
-    await sleep(type === "scene.run" ? 260 : 95);
+    await sleep(type === "scene.run" ? 220 : 80);
 
     if (type === "metrics.get") {
       const m = await this.metrics();
@@ -610,6 +888,30 @@ export class MockClient implements DeckHandClient {
         return null;
       }
 
+      case "audio.app.volume.set": {
+        const app = (this.devices.Apps ?? []).find((a) => a.Id === resourceId);
+        if (!app) throw new Error("找不到该应用的音频会话");
+        if (value === null || !Number.isFinite(value) || value < 0 || value > 100) {
+          throw new Error("数值必须为 0–100");
+        }
+        const pct = Math.round(value);
+        app.Volume = pct;
+        if (app.Muted && pct > 0) {
+          app.Muted = false;
+        }
+        return pct;
+      }
+
+      case "audio.app.mute.set": {
+        const app = (this.devices.Apps ?? []).find((a) => a.Id === resourceId);
+        if (!app) throw new Error("找不到该应用的音频会话");
+        if (value !== 0 && value !== 1) {
+          throw new Error("静音值必须为 0 或 1");
+        }
+        app.Muted = value === 1;
+        return value;
+      }
+
       case "audio.commsync.set": {
         if (!this.devices.CommsSync) {
           throw new Error("当前实例未运行通信设备同步");
@@ -658,11 +960,99 @@ export class MockClient implements DeckHandClient {
         if (value === null || !Number.isFinite(value) || value < 0 || value > 100) {
           throw new Error("数值必须为 0–100");
         }
-        // Windows SDR white level quantizes cleanly in 5% (20 nits) or 1% steps; keep integer %
         const pct = Math.round(value);
         disp.Color.SdrPercent = pct;
         disp.Color.SdrWhiteNits = 80 + pct * 4;
         return pct;
+      }
+
+      case "display.hdr.set": {
+        const disp = this.devices.Displays.find((d) => d.Id === resourceId);
+        if (!disp) throw new Error("显示器未找到或已离线");
+        const supported =
+          typeof disp.HdrSupported === "boolean"
+            ? disp.HdrSupported
+            : Boolean(disp.Color.HdrSupported);
+        if (!supported) throw new Error("此显示器不支持 HDR");
+        if (value !== 0 && value !== 1) {
+          throw new Error("HDR 开关值必须为 0 或 1");
+        }
+        if (value === 1) {
+          disp.Color.Mode = "HDR";
+          if (disp.Color.SdrPercent === null) {
+            disp.Color.SdrPercent = 45;
+            disp.Color.SdrWhiteNits = 260;
+          }
+        } else {
+          disp.Color.Mode = "SDR";
+        }
+        return value;
+      }
+
+      case "media.playpause": {
+        if (!this.devices.Media) throw new Error("当前没有可控制的媒体");
+        this.devices.Media.Playing = !this.devices.Media.Playing;
+        return this.devices.Media.Playing ? 1 : 0;
+      }
+
+      case "media.next": {
+        if (!this.devices.Media) throw new Error("当前没有可控制的媒体");
+        this.mediaTrackIndex = (this.mediaTrackIndex + 1) % MOCK_PLAYLIST.length;
+        this.devices.Media = {
+          ...MOCK_PLAYLIST[this.mediaTrackIndex],
+          Playing: true,
+        };
+        return null;
+      }
+
+      case "media.previous": {
+        if (!this.devices.Media) throw new Error("当前没有可控制的媒体");
+        this.mediaTrackIndex =
+          (this.mediaTrackIndex - 1 + MOCK_PLAYLIST.length) % MOCK_PLAYLIST.length;
+        this.devices.Media = {
+          ...MOCK_PLAYLIST[this.mediaTrackIndex],
+          Playing: true,
+        };
+        return null;
+      }
+
+      case "power.mode.set": {
+        if (
+          resourceId !== "efficiency" &&
+          resourceId !== "balanced" &&
+          resourceId !== "performance"
+        ) {
+          throw new Error("无法切换电源模式");
+        }
+        if (!this.devices.Power) {
+          this.devices.Power = { Mode: resourceId, OnBattery: false };
+        } else {
+          this.devices.Power.Mode = resourceId;
+        }
+        return null;
+      }
+
+      case "system.awake.set": {
+        if (value !== 0 && value !== 1) {
+          throw new Error("保持唤醒值必须为 0 或 1");
+        }
+        this.devices.KeepAwake = value === 1;
+        return value;
+      }
+
+      case "system.lock": {
+        return null;
+      }
+
+      case "system.display.off": {
+        return null;
+      }
+
+      case "launch.run": {
+        if (!isValidLaunchTarget(resourceId)) {
+          throw new Error("启动目标无效");
+        }
+        return null;
       }
 
       case "bluetooth.connect": {
@@ -805,6 +1195,18 @@ export class TauriClient implements DeckHandClient {
   async onState(cb: (state: StateEnvelope) => void): Promise<() => void> {
     return await listen<StateEnvelope>("deckhand://state", ({ payload }) => cb(payload));
   }
+
+  async loadUiSettings(): Promise<UiSettingsView> {
+    return native<UiSettingsView>("ui_settings_load");
+  }
+
+  async saveUiSettings(settings: UiSettings): Promise<void> {
+    await native<void>("ui_settings_save", { settings });
+  }
+
+  async onUiSettings(cb: (settings: UiSettingsView) => void): Promise<() => void> {
+    return await listen<UiSettingsView>("deckhand://ui-settings", ({ payload }) => cb(payload));
+  }
 }
 
 async function native<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -817,6 +1219,49 @@ async function native<T>(command: string, args?: Record<string, unknown>): Promi
 
 export function openWindow(kind: "main" | "studio" | "flyout"): Promise<void> {
   return native<void>("open_window", { kind });
+}
+
+export const PENDING_EDIT_STORAGE_KEY = "deckhand.pending-edit";
+const PENDING_EDIT_TTL_MS = 15_000;
+
+/**
+ * Hand off an edit target (<pageId> or "flyout") from the tray flyout window to
+ * the main window when opening via openWindow("main").
+ */
+export function setPendingEditTarget(target: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      PENDING_EDIT_STORAGE_KEY,
+      JSON.stringify({ target, ts: Date.now() })
+    );
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
+
+export function consumePendingEditTarget(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_EDIT_STORAGE_KEY);
+    if (!raw) return null;
+    window.localStorage.removeItem(PENDING_EDIT_STORAGE_KEY);
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      typeof (parsed as Record<string, unknown>).target === "string" &&
+      typeof (parsed as Record<string, unknown>).ts === "number"
+    ) {
+      const rec = parsed as { target: string; ts: number };
+      if (Date.now() - rec.ts <= PENDING_EDIT_TTL_MS && rec.target.length > 0) {
+        return rec.target;
+      }
+    }
+  } catch {
+    // Ignore malformed storage entries.
+  }
+  return null;
 }
 
 let cachedClient: DeckHandClient | null = null;

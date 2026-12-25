@@ -1,20 +1,24 @@
 <script lang="ts">
   import type {
     DeckPage,
+    DeckProfile,
     DeckWidget,
     DeviceState,
     MetricsSnapshot,
   } from "$lib/api/types";
   import {
     canPlaceWidget,
+    computeStackedLayout,
     isDeckKind,
     MAX_ROWS,
     MAX_WIDGET_HEIGHT,
   } from "$lib/deck/rules";
-  import Tile from "./tiles/Tile.svelte";
+  import { t } from "$lib/i18n/index.svelte";
+  import ControlRenderer from "./controls/ControlRenderer.svelte";
 
   interface Props {
     page: DeckPage;
+    profile?: DeckProfile | null;
     columns: number;
     devices: DeviceState;
     metrics: MetricsSnapshot | null;
@@ -22,16 +26,18 @@
     now: Date;
     editing: boolean;
     selectedWidgetId: string | null;
-    flipDir: "next" | "prev" | null;
-    flipSeq: number;
-    onSelectWidget: (id: string, viaKeyboard: boolean) => void;
-    onUpdateWidget: (widget: DeckWidget) => void;
-    onDropKind: (kind: string, col: number, row: number) => void;
-    onReject: (message: string) => void;
+    flipDir?: "next" | "prev" | null;
+    flipSeq?: number;
+    flyout?: boolean;
+    onSelectWidget?: (id: string, viaKeyboard: boolean) => void;
+    onUpdateWidget?: (widget: DeckWidget) => void;
+    onDropKind?: (kind: string, col: number, row: number) => void;
+    onReject?: (message: string) => void;
   }
 
   let {
     page,
+    profile = null,
     columns,
     devices,
     metrics,
@@ -39,13 +45,18 @@
     now,
     editing,
     selectedWidgetId,
-    flipDir,
-    flipSeq,
+    flipDir = null,
+    flipSeq = 0,
+    flyout = false,
     onSelectWidget,
     onUpdateWidget,
     onDropKind,
     onReject,
   }: Props = $props();
+
+  const ROW_HEIGHT = 64;
+  const GAP = 8;
+  const MIN_COL_WIDTH = 84;
 
   interface DragPreview {
     mode: "move" | "resize";
@@ -63,13 +74,42 @@
   }
 
   let gridEl: HTMLDivElement | undefined = $state();
+  let gridWidth = $state(0);
   let drag = $state<DragPreview | null>(null);
   let dragOverActive = $state(false);
 
+  $effect(() => {
+    const el = gridEl;
+    if (!el) return;
+    gridWidth = el.clientWidth;
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? el.clientWidth;
+      if (w > 0) gridWidth = w;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+
+  // Stacked single-column layout: always in flyout, and in any window whenever
+  // a column would be narrower than 84 px (spec §7).
+  const stacked = $derived(
+    flyout ||
+      (gridWidth > 0 &&
+        (gridWidth - GAP * (columns - 1)) / Math.max(1, columns) < MIN_COL_WIDTH)
+  );
+
+  const stackedLayout = $derived(
+    stacked ? computeStackedLayout(page.Widgets) : null
+  );
+
+  const renderedWidgets = $derived(
+    stackedLayout ? stackedLayout.ordered : page.Widgets
+  );
+
   const editSlots = $derived.by(() => {
-    if (!editing) return [] as Array<{ x: number; y: number }>;
-    const maxRow =
-      Math.max(3, ...page.Widgets.map((w) => w.Y + w.Height)) + 1;
+    if (!editing || stacked) return [] as Array<{ x: number; y: number }>;
+    const maxRow = Math.max(5, ...page.Widgets.map((w) => w.Y + w.Height)) + 1;
     const occupied = new Set<string>();
     for (const w of page.Widgets) {
       for (let r = w.Y; r < w.Y + w.Height; r++) {
@@ -90,11 +130,10 @@
   });
 
   function measureCell(widget: DeckWidget): { cellW: number; cellH: number } {
-    const gap = 8;
     const fallbackW = gridEl
-      ? (gridEl.getBoundingClientRect().width - gap * (columns - 1)) / Math.max(1, columns) + gap
-      : 160;
-    let cellH = 108 + gap;
+      ? (gridEl.getBoundingClientRect().width - GAP * (columns - 1)) / Math.max(1, columns) + GAP
+      : 86;
+    const defaultH = ROW_HEIGHT + GAP;
 
     if (gridEl) {
       const tileEl = gridEl.querySelector<HTMLElement>(`[data-widget-id="${widget.Id}"]`);
@@ -102,19 +141,17 @@
         const r = tileEl.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
           return {
-            cellW: (r.width + gap) / Math.max(1, widget.Width),
-            cellH: (r.height + gap) / Math.max(1, widget.Height),
+            cellW: (r.width + GAP) / Math.max(1, widget.Width),
+            cellH: (r.height + GAP) / Math.max(1, widget.Height),
           };
         }
       }
     }
-    return { cellW: Math.max(48, fallbackW), cellH };
+    return { cellW: Math.max(40, fallbackW), cellH: defaultH };
   }
 
   function beginDrag(mode: "move" | "resize", widget: DeckWidget, e: PointerEvent): void {
-    if (!editing) return;
-    // On narrow <=540px dense-packed view, grid positions are auto-flowed, so rely on Inspector for coords/sizes.
-    if (typeof window !== "undefined" && window.innerWidth <= 540) return;
+    if (!editing || stacked) return;
 
     const { cellW, cellH } = measureCell(widget);
     drag = {
@@ -186,15 +223,15 @@
       if (!changed) return;
 
       if (!current.valid) {
-        onReject(
+        onReject?.(
           current.mode === "move"
-            ? "模块位置重叠，请移动到空白位置。"
-            : "模块位置重叠，无法调整到此尺寸。"
+            ? t("deck.overlapMove")
+            : t("deck.overlapResize")
         );
         return;
       }
 
-      onUpdateWidget({
+      onUpdateWidget?.({
         ...current.widget,
         X: current.targetX,
         Y: current.targetY,
@@ -215,7 +252,10 @@
 
   function handleDragOver(e: DragEvent): void {
     if (!editing) return;
-    if (e.dataTransfer?.types.includes("text/deckhand-kind") || e.dataTransfer?.types.includes("text/plain")) {
+    if (
+      e.dataTransfer?.types.includes("text/deckhand-kind") ||
+      e.dataTransfer?.types.includes("text/plain")
+    ) {
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
       dragOverActive = true;
@@ -236,13 +276,17 @@
       "";
     if (!isDeckKind(kind)) return;
 
+    if (stacked) {
+      onDropKind?.(kind, 0, 0);
+      return;
+    }
+
     const rect = gridEl.getBoundingClientRect();
-    const gap = 8;
-    const cellW = (rect.width + gap) / Math.max(1, columns);
-    const cellH = 108 + gap;
+    const cellW = (rect.width + GAP) / Math.max(1, columns);
+    const cellH = ROW_HEIGHT + GAP;
     const col = Math.max(0, Math.min(columns - 1, Math.floor((e.clientX - rect.left) / cellW)));
     const row = Math.max(0, Math.min(MAX_ROWS - 1, Math.floor((e.clientY - rect.top) / cellH)));
-    onDropKind(kind, col, row);
+    onDropKind?.(kind, col, row);
   }
 
   function focusWidgetElement(id: string): void {
@@ -252,7 +296,7 @@
   }
 
   function handleSelect(id: string, viaKeyboard: boolean): void {
-    onSelectWidget(id, viaKeyboard);
+    onSelectWidget?.(id, viaKeyboard);
     if (viaKeyboard) {
       queueMicrotask(() => focusWidgetElement(id));
     }
@@ -266,14 +310,16 @@
       "deck-grid",
       {
         "is-editing": editing,
+        "is-flyout": flyout,
+        "is-stacked": stacked,
         "is-drag-over": dragOverActive,
         "is-flipping-next": flipDir === "next",
         "is-flipping-prev": flipDir === "prev",
       },
     ]}
-    style="--deck-cols: {columns}"
+    style="--deck-cols: {stacked ? 4 : columns}"
     role="region"
-    aria-label="控制模块网格"
+    aria-label={t("header.panelAria")}
     ondragover={handleDragOver}
     ondragleave={handleDragLeave}
     ondrop={handleDrop}
@@ -293,14 +339,16 @@
         aria-hidden="true"
       >
         <span class="drag-ghost__label">
-          {drag.valid ? `${drag.targetX}, ${drag.targetY} · ${drag.targetW}×${drag.targetH}` : "位置重叠"}
+          {drag.valid ? `${drag.targetW}×${drag.targetH}` : t("deck.overlapShort")}
         </span>
       </div>
     {/if}
 
-    {#each page.Widgets as widget (widget.Id)}
-      <Tile
+    {#each renderedWidgets as widget (widget.Id)}
+      <ControlRenderer
         {widget}
+        {profile}
+        stackedPlacement={stackedLayout?.placements.get(widget.Id) ?? null}
         {devices}
         {metrics}
         {metricsError}
@@ -317,11 +365,9 @@
 
 {#if page.Widgets.length === 0}
   <div class="empty-page">
-    <p class="empty-page__title">{editing ? "空白控制页" : "这一页还是空的"}</p>
+    <p class="empty-page__title">{editing ? t("deck.emptyEditTitle") : t("deck.emptyViewTitle")}</p>
     <p class="empty-page__desc">
-      {editing
-        ? "从下方模块库点击添加，或拖入网格中的任意空位。"
-        : "点右上角「编辑」按钮，把常用音频、亮度与快捷控制放进来。"}
+      {editing ? t("deck.emptyEditDesc") : t("deck.emptyViewDesc")}
     </p>
   </div>
 {/if}
@@ -331,16 +377,20 @@
     --deck-cols: 4;
     display: grid;
     grid-template-columns: repeat(var(--deck-cols), minmax(0, 1fr));
-    grid-auto-rows: minmax(108px, auto);
-    gap: var(--sp-2);
+    grid-auto-rows: 64px;
+    gap: 8px;
     width: 100%;
-    max-width: 1360px;
+    max-width: 960px;
     margin: 0 auto;
     position: relative;
   }
 
+  .deck-grid.is-flyout {
+    max-width: 100%;
+  }
+
   .deck-grid.is-editing {
-    min-height: 360px;
+    min-height: 280px;
   }
 
   .deck-grid.is-drag-over {
@@ -350,17 +400,17 @@
   }
 
   .deck-grid.is-flipping-next {
-    animation: deckFlipNext var(--dur-panel) var(--ease-panel);
+    animation: deckFlipNext var(--dur-state) var(--ease-panel);
   }
 
   .deck-grid.is-flipping-prev {
-    animation: deckFlipPrev var(--dur-panel) var(--ease-panel);
+    animation: deckFlipPrev var(--dur-state) var(--ease-panel);
   }
 
   @keyframes deckFlipNext {
     from {
-      opacity: 0.25;
-      transform: translateX(18px);
+      opacity: 0.35;
+      transform: translateX(12px);
     }
     to {
       opacity: 1;
@@ -370,8 +420,8 @@
 
   @keyframes deckFlipPrev {
     from {
-      opacity: 0.25;
-      transform: translateX(-18px);
+      opacity: 0.35;
+      transform: translateX(-12px);
     }
     to {
       opacity: 1;
@@ -384,7 +434,7 @@
     border: 1px dashed var(--slot-dash);
     background: var(--slot-fill);
     pointer-events: none;
-    min-height: 108px;
+    height: 64px;
   }
 
   .drag-ghost {
@@ -405,7 +455,7 @@
   }
 
   .drag-ghost__label {
-    padding: 3px 8px;
+    padding: 2px 8px;
     border-radius: var(--radius-tag);
     background: var(--bg-surface);
     border: 1px solid var(--border-strong);
@@ -422,18 +472,18 @@
   }
 
   .empty-page {
-    max-width: 360px;
-    margin: 36px auto 12px;
+    max-width: 320px;
+    margin: 28px auto 12px;
     text-align: center;
-    padding: 20px;
-    border-radius: var(--radius-panel);
+    padding: 18px;
+    border-radius: var(--radius-tile);
     border: 1px dashed var(--border-subtle);
     background: var(--bg-surface);
   }
 
   .empty-page__title {
-    margin: 0 0 6px;
-    font-size: 15px;
+    margin: 0 0 4px;
+    font-size: var(--type-heading);
     font-weight: 600;
     color: var(--text-primary);
   }
@@ -441,26 +491,7 @@
   .empty-page__desc {
     margin: 0;
     font-size: var(--type-caption);
-    color: var(--text-secondary);
-    line-height: 1.5;
-  }
-
-  @media (max-width: 540px) {
-    .deck-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-      grid-auto-flow: dense;
-      grid-auto-rows: minmax(96px, auto);
-      gap: 6px;
-    }
-
-    .edit-slot {
-      display: none;
-    }
-  }
-
-  @media (max-height: 360px) {
-    .deck-grid {
-      grid-auto-rows: minmax(92px, auto);
-    }
+    color: var(--text-muted);
+    line-height: 1.45;
   }
 </style>

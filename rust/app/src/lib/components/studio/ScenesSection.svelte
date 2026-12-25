@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { DeviceState, SavedScene } from "$lib/api/types";
   import { buildSceneFromState } from "$lib/deck/rules";
+  import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
@@ -29,9 +30,12 @@
     try {
       const reply = await appStore.sendCommand("scene.run", sc.Id);
       const count = reply.Value !== null ? Math.round(reply.Value) : sc.Steps.length;
-      appStore.showToast(`场景「${sc.Name}」已完成 ${count} 步`);
+      appStore.showToast(t("studio.scenes.ranToast", { name: sc.Name, count }));
     } catch (err) {
-      appStore.showToast(err instanceof Error ? err.message : "场景执行失败", true);
+      appStore.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("studio.scenes.runFailed"),
+        true
+      );
     } finally {
       busy = false;
     }
@@ -42,9 +46,12 @@
     busy = true;
     try {
       await appStore.sendCommand("scene.delete", sc.Id);
-      appStore.showToast(`已删除场景「${sc.Name}」`);
+      appStore.showToast(t("studio.scenes.deletedToast", { name: sc.Name }));
     } catch (err) {
-      appStore.showToast(err instanceof Error ? err.message : "删除失败", true);
+      appStore.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("studio.actions.deleteFailed"),
+        true
+      );
     } finally {
       busy = false;
     }
@@ -55,7 +62,7 @@
     formError = "";
     const trimmed = sceneName.trim();
     if (!trimmed) {
-      formError = "请填写场景名称。";
+      formError = t("studio.scenes.nameRequired");
       return;
     }
     busy = true;
@@ -65,9 +72,10 @@
       await appStore.sendCommand("scene.save", null, null, { scene });
       sceneName = "";
       selectedActionIds = [];
-      appStore.showToast(`已保存场景「${scene.Name}」`);
+      appStore.showToast(t("studio.scenes.savedToast", { name: scene.Name }));
     } catch (err) {
-      formError = err instanceof Error ? err.message : "保存场景失败";
+      formError =
+        err instanceof Error ? hostError(null, err.message) : t("studio.scenes.saveFailed");
     } finally {
       busy = false;
     }
@@ -81,27 +89,31 @@
         <span class="panel__icon">
           <Icon name="scene" />
         </span>
-        <h2 class="panel__title">手动场景</h2>
+        <h2 class="panel__title">{t("studio.scenes.title")}</h2>
       </div>
-      <span class="tag tag--violet">{devices.Scenes.length} 个</span>
+      <span class="tag tag--violet">
+        {t("studio.scenes.count", { count: devices.Scenes.length })}
+      </span>
     </div>
 
     {#if devices.WorkflowError}
       <div class="advisory advisory--danger" role="alert">
         <Icon name="alert" size="sm" />
-        <span>{devices.WorkflowError}</span>
+        <span>{hostError(null, devices.WorkflowError)}</span>
       </div>
     {/if}
 
     {#if devices.Scenes.length === 0}
-      <p class="panel__prose">保存一组音频与亮度设置，一键切换工作、专注或夜间状态。</p>
+      <p class="panel__prose">{t("studio.scenes.empty")}</p>
     {:else}
       <div class="item-list">
         {#each devices.Scenes as sc (sc.Id)}
           <div class="item-card">
             <div class="item-card__head">
               <span class="item-card__title">{sc.Name}</span>
-              <span class="tag tag--violet">{sc.Steps.length} 步</span>
+              <span class="tag tag--violet">
+                {t("studio.scenes.stepsCount", { count: sc.Steps.length })}
+              </span>
             </div>
 
             <div class="item-card__actions">
@@ -112,13 +124,13 @@
                 onclick={() => void runScene(sc)}
               >
                 <Icon name="play" size="sm" />
-                <span>执行场景</span>
+                <span>{t("studio.scenes.run")}</span>
               </button>
               <button
                 type="button"
                 class="btn btn--ghost btn--icon"
-                title="固定到控制面"
-                aria-label="将 {sc.Name} 固定到控制面"
+                title={t("common.pinToDeck")}
+                aria-label={t("common.pinNamedToDeck", { name: sc.Name })}
                 onclick={() => void appStore.pinToDeck("scene", sc.Id, sc.Name)}
               >
                 <Icon name="pin" size="sm" />
@@ -126,8 +138,8 @@
               <button
                 type="button"
                 class="btn btn--ghost btn--icon"
-                title="删除场景"
-                aria-label="删除 {sc.Name}"
+                title={t("studio.scenes.deleteTitle")}
+                aria-label={t("common.deleteNamed", { name: sc.Name })}
                 disabled={busy}
                 onclick={() => void deleteScene(sc)}
               >
@@ -146,23 +158,28 @@
         <span class="panel__icon">
           <Icon name="plus" />
         </span>
-        <h2 class="panel__title">保存当前设置为场景</h2>
+        <h2 class="panel__title">{t("studio.scenes.saveCurrentTitle")}</h2>
       </div>
     </div>
 
     <p class="panel__prose">
-      记录当前已读取的音频输出、音量与显示器亮度。执行途中若某一步失败会停止后续步骤。
+      {t("studio.scenes.saveCurrentDesc")}
     </p>
 
     <form class="scene-form" onsubmit={saveCurrentAsScene}>
       <label class="field">
-        <span class="field__label">场景名称</span>
-        <input class="input" type="text" placeholder="例如：夜间护眼" bind:value={sceneName} />
+        <span class="field__label">{t("studio.scenes.name")}</span>
+        <input
+          class="input"
+          type="text"
+          placeholder={t("studio.scenes.namePlaceholder")}
+          bind:value={sceneName}
+        />
       </label>
 
       {#if devices.Actions.length > 0}
         <div class="field">
-          <span class="field__label">同时运行的快捷操作</span>
+          <span class="field__label">{t("studio.scenes.extraActions")}</span>
           <div class="check-list">
             {#each devices.Actions as act (act.Id)}
               <label class="check-row">
@@ -185,7 +202,7 @@
       <div>
         <button type="submit" class="btn btn--primary" disabled={busy}>
           <Icon name="check" size="sm" />
-          <span>保存当前状态</span>
+          <span>{t("studio.scenes.saveCurrent")}</span>
         </button>
       </div>
     </form>

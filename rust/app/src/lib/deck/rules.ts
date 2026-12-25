@@ -1,6 +1,6 @@
 /**
- * Client-side mirror of deck validation and layout helpers from
- * rust/crates/deckhand-core/src/deck.rs and src/DeckHand.Desktop/DeckView.cs.
+ * Client-side mirror of deck validation, naming, and layout helpers from
+ * rust/crates/deckhand-core/src/deck.rs and docs/rust/02-quick-panel.md.
  */
 import type {
   AudioItem,
@@ -12,68 +12,384 @@ import type {
   DeckWidgetKind,
   DeviceState,
   DisplayItem,
+  PresetCommand,
+  ResolvedAccent,
   SavedAction,
   SavedScene,
   SceneStep,
 } from "$lib/api/types";
+import { t, type MessageKey } from "$lib/i18n/index.svelte";
+
+export const MIN_COLUMNS = 2;
+export const MAX_COLUMNS = 8;
+export const MAX_ROWS = 24;
+export const MAX_WIDGET_HEIGHT = 6;
+export const MAX_ITEMS = 12;
 
 export const DECK_KINDS: readonly DeckWidgetKind[] = [
   "output-volume",
   "input-volume",
+  "output-picker",
+  "input-picker",
   "audio-device",
   "audio-cycle",
+  "app-volume",
+  "mixer",
   "display-brightness",
   "display-sdr",
-  "action",
-  "scene",
+  "hdr",
+  "media",
+  "power-mode",
+  "keep-awake",
   "bluetooth",
-  "clock",
+  "lock",
+  "screen-off",
   "performance",
+  "clock",
+  "scene",
+  "action",
+  "preset",
+  "launch",
   "note",
 ] as const;
+
+export type PaletteGroupKey = "audio" | "display" | "system" | "media" | "quick";
+
+export interface PaletteGroup {
+  key: PaletteGroupKey;
+  labelKey: MessageKey;
+}
+
+export const PALETTE_GROUPS: readonly PaletteGroup[] = [
+  { key: "audio", labelKey: "palette.groups.audio" },
+  { key: "display", labelKey: "palette.groups.display" },
+  { key: "media", labelKey: "palette.groups.media" },
+  { key: "system", labelKey: "palette.groups.system" },
+  { key: "quick", labelKey: "palette.groups.quick" },
+] as const;
+
+export type ControlRenderType =
+  | "slider"
+  | "toggle"
+  | "button"
+  | "picker"
+  | "media"
+  | "mixer"
+  | "stat"
+  | "note";
 
 export type TileArchetype = "fader" | "button" | "readout";
 
 export interface KindMeta {
-  label: string;
+  labelKey: MessageKey;
+  descriptionKey: MessageKey;
+  group: PaletteGroupKey;
+  renderType: ControlRenderType;
+  archetype: TileArchetype;
   defaultW: number;
   defaultH: number;
-  accent: DeckAccent;
-  archetype: TileArchetype;
+  accent: ResolvedAccent;
 }
 
 export const KIND_META: Record<DeckWidgetKind, KindMeta> = {
-  "output-volume": { label: "输出音量", defaultW: 2, defaultH: 1, accent: "blue", archetype: "fader" },
-  "input-volume": { label: "麦克风", defaultW: 2, defaultH: 1, accent: "mint", archetype: "fader" },
-  "audio-device": { label: "切换输出", defaultW: 1, defaultH: 1, accent: "blue", archetype: "button" },
-  "audio-cycle": { label: "循环输出", defaultW: 1, defaultH: 1, accent: "blue", archetype: "button" },
-  "display-brightness": { label: "硬件亮度", defaultW: 2, defaultH: 1, accent: "amber", archetype: "fader" },
-  "display-sdr": { label: "SDR 亮度", defaultW: 2, defaultH: 1, accent: "amber", archetype: "fader" },
-  action: { label: "快捷操作", defaultW: 1, defaultH: 1, accent: "blue", archetype: "button" },
-  scene: { label: "场景", defaultW: 1, defaultH: 1, accent: "violet", archetype: "button" },
-  bluetooth: { label: "蓝牙音频", defaultW: 1, defaultH: 1, accent: "mint", archetype: "button" },
-  clock: { label: "时钟", defaultW: 1, defaultH: 1, accent: "blue", archetype: "readout" },
-  performance: { label: "CPU / 内存", defaultW: 1, defaultH: 1, accent: "mint", archetype: "readout" },
-  note: { label: "文字", defaultW: 1, defaultH: 1, accent: "amber", archetype: "readout" },
+  "output-volume": {
+    labelKey: "kinds.output-volume.label",
+    descriptionKey: "kinds.output-volume.description",
+    group: "audio",
+    renderType: "slider",
+    archetype: "fader",
+    defaultW: 4,
+    defaultH: 1,
+    accent: "blue",
+  },
+  "input-volume": {
+    labelKey: "kinds.input-volume.label",
+    descriptionKey: "kinds.input-volume.description",
+    group: "audio",
+    renderType: "slider",
+    archetype: "fader",
+    defaultW: 4,
+    defaultH: 1,
+    accent: "mint",
+  },
+  "output-picker": {
+    labelKey: "kinds.output-picker.label",
+    descriptionKey: "kinds.output-picker.description",
+    group: "audio",
+    renderType: "picker",
+    archetype: "button",
+    defaultW: 4,
+    defaultH: 1,
+    accent: "blue",
+  },
+  "input-picker": {
+    labelKey: "kinds.input-picker.label",
+    descriptionKey: "kinds.input-picker.description",
+    group: "audio",
+    renderType: "picker",
+    archetype: "button",
+    defaultW: 4,
+    defaultH: 1,
+    accent: "mint",
+  },
+  "audio-device": {
+    labelKey: "kinds.audio-device.label",
+    descriptionKey: "kinds.audio-device.description",
+    group: "audio",
+    renderType: "toggle",
+    archetype: "button",
+    defaultW: 1,
+    defaultH: 1,
+    accent: "blue",
+  },
+  "audio-cycle": {
+    labelKey: "kinds.audio-cycle.label",
+    descriptionKey: "kinds.audio-cycle.description",
+    group: "audio",
+    renderType: "toggle",
+    archetype: "button",
+    defaultW: 1,
+    defaultH: 1,
+    accent: "blue",
+  },
+  "app-volume": {
+    labelKey: "kinds.app-volume.label",
+    descriptionKey: "kinds.app-volume.description",
+    group: "audio",
+    renderType: "slider",
+    archetype: "fader",
+    defaultW: 4,
+    defaultH: 1,
+    accent: "blue",
+  },
+  mixer: {
+    labelKey: "kinds.mixer.label",
+    descriptionKey: "kinds.mixer.description",
+    group: "audio",
+    renderType: "mixer",
+    archetype: "fader",
+    defaultW: 4,
+    defaultH: 3,
+    accent: "blue",
+  },
+  "display-brightness": {
+    labelKey: "kinds.display-brightness.label",
+    descriptionKey: "kinds.display-brightness.description",
+    group: "display",
+    renderType: "slider",
+    archetype: "fader",
+    defaultW: 4,
+    defaultH: 1,
+    accent: "amber",
+  },
+  "display-sdr": {
+    labelKey: "kinds.display-sdr.label",
+    descriptionKey: "kinds.display-sdr.description",
+    group: "display",
+    renderType: "slider",
+    archetype: "fader",
+    defaultW: 4,
+    defaultH: 1,
+    accent: "amber",
+  },
+  hdr: {
+    labelKey: "kinds.hdr.label",
+    descriptionKey: "kinds.hdr.description",
+    group: "display",
+    renderType: "toggle",
+    archetype: "button",
+    defaultW: 1,
+    defaultH: 1,
+    accent: "amber",
+  },
+  media: {
+    labelKey: "kinds.media.label",
+    descriptionKey: "kinds.media.description",
+    group: "media",
+    renderType: "media",
+    archetype: "readout",
+    defaultW: 4,
+    defaultH: 1,
+    accent: "mint",
+  },
+  "power-mode": {
+    labelKey: "kinds.power-mode.label",
+    descriptionKey: "kinds.power-mode.description",
+    group: "system",
+    renderType: "picker",
+    archetype: "button",
+    defaultW: 4,
+    defaultH: 1,
+    accent: "amber",
+  },
+  "keep-awake": {
+    labelKey: "kinds.keep-awake.label",
+    descriptionKey: "kinds.keep-awake.description",
+    group: "system",
+    renderType: "toggle",
+    archetype: "button",
+    defaultW: 1,
+    defaultH: 1,
+    accent: "violet",
+  },
+  bluetooth: {
+    labelKey: "kinds.bluetooth.label",
+    descriptionKey: "kinds.bluetooth.description",
+    group: "system",
+    renderType: "toggle",
+    archetype: "button",
+    defaultW: 1,
+    defaultH: 1,
+    accent: "blue",
+  },
+  lock: {
+    labelKey: "kinds.lock.label",
+    descriptionKey: "kinds.lock.description",
+    group: "system",
+    renderType: "button",
+    archetype: "button",
+    defaultW: 1,
+    defaultH: 1,
+    accent: "violet",
+  },
+  "screen-off": {
+    labelKey: "kinds.screen-off.label",
+    descriptionKey: "kinds.screen-off.description",
+    group: "system",
+    renderType: "button",
+    archetype: "button",
+    defaultW: 1,
+    defaultH: 1,
+    accent: "violet",
+  },
+  performance: {
+    labelKey: "kinds.performance.label",
+    descriptionKey: "kinds.performance.description",
+    group: "system",
+    renderType: "stat",
+    archetype: "readout",
+    defaultW: 2,
+    defaultH: 1,
+    accent: "neutral",
+  },
+  clock: {
+    labelKey: "kinds.clock.label",
+    descriptionKey: "kinds.clock.description",
+    group: "system",
+    renderType: "stat",
+    archetype: "readout",
+    defaultW: 1,
+    defaultH: 1,
+    accent: "neutral",
+  },
+  scene: {
+    labelKey: "kinds.scene.label",
+    descriptionKey: "kinds.scene.description",
+    group: "quick",
+    renderType: "button",
+    archetype: "button",
+    defaultW: 1,
+    defaultH: 1,
+    accent: "violet",
+  },
+  action: {
+    labelKey: "kinds.action.label",
+    descriptionKey: "kinds.action.description",
+    group: "quick",
+    renderType: "button",
+    archetype: "button",
+    defaultW: 1,
+    defaultH: 1,
+    accent: "violet",
+  },
+  preset: {
+    labelKey: "kinds.preset.label",
+    descriptionKey: "kinds.preset.description",
+    group: "quick",
+    renderType: "button",
+    archetype: "button",
+    defaultW: 1,
+    defaultH: 1,
+    accent: "violet",
+  },
+  launch: {
+    labelKey: "kinds.launch.label",
+    descriptionKey: "kinds.launch.description",
+    group: "quick",
+    renderType: "button",
+    archetype: "button",
+    defaultW: 1,
+    defaultH: 1,
+    accent: "violet",
+  },
+  note: {
+    labelKey: "kinds.note.label",
+    descriptionKey: "kinds.note.description",
+    group: "quick",
+    renderType: "note",
+    archetype: "readout",
+    defaultW: 2,
+    defaultH: 1,
+    accent: "neutral",
+  },
 };
 
+export interface PresetCommandOption {
+  command: PresetCommand;
+  labelKey: MessageKey;
+  shortLabelKey: MessageKey;
+  targetType: "none" | "display" | "app";
+}
+
+export const PRESET_COMMANDS: readonly PresetCommandOption[] = [
+  {
+    command: "audio.volume.set",
+    labelKey: "presetCommands.outputVolume",
+    shortLabelKey: "presetCommands.outputVolumeShort",
+    targetType: "none",
+  },
+  {
+    command: "audio.input.volume.set",
+    labelKey: "presetCommands.inputVolume",
+    shortLabelKey: "presetCommands.inputVolumeShort",
+    targetType: "none",
+  },
+  {
+    command: "display.brightness.set",
+    labelKey: "presetCommands.displayBrightness",
+    shortLabelKey: "presetCommands.displayBrightnessShort",
+    targetType: "display",
+  },
+  {
+    command: "display.sdrWhiteLevel.set",
+    labelKey: "presetCommands.displaySdr",
+    shortLabelKey: "presetCommands.displaySdrShort",
+    targetType: "display",
+  },
+  {
+    command: "audio.app.volume.set",
+    labelKey: "presetCommands.appVolume",
+    shortLabelKey: "presetCommands.appVolumeShort",
+    targetType: "app",
+  },
+] as const;
+
+const VALID_PRESET_COMMANDS = new Set<string>(PRESET_COMMANDS.map((p) => p.command));
+
 export interface AccentOption {
-  key: DeckAccent;
-  label: string;
+  key: Exclude<DeckAccent, "auto">;
+  labelKey: MessageKey;
   cssVar: string;
 }
 
 export const ACCENT_OPTIONS: readonly AccentOption[] = [
-  { key: "blue", label: "钴蓝", cssVar: "var(--tile-blue)" },
-  { key: "mint", label: "青松", cssVar: "var(--tile-mint)" },
-  { key: "violet", label: "紫罗兰", cssVar: "var(--tile-violet)" },
-  { key: "amber", label: "琥珀", cssVar: "var(--tile-amber)" },
+  { key: "mint", labelKey: "accents.mint", cssVar: "var(--tile-mint)" },
+  { key: "blue", labelKey: "accents.blue", cssVar: "var(--tile-blue)" },
+  { key: "violet", labelKey: "accents.violet", cssVar: "var(--tile-violet)" },
+  { key: "amber", labelKey: "accents.amber", cssVar: "var(--tile-amber)" },
 ] as const;
 
-export const MAX_ROWS = 24;
-export const MAX_WIDGET_HEIGHT = 6;
-
-const VALID_ACCENTS = new Set<string>(["mint", "blue", "violet", "amber"]);
+const VALID_ACCENTS = new Set<string>(["auto", "mint", "blue", "violet", "amber"]);
 const VALID_KINDS = new Set<string>(DECK_KINDS);
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -86,8 +402,188 @@ export function getKindMeta(kind: string): KindMeta {
   return KIND_META.note;
 }
 
+/** Default semantic accent for a widget kind per spec §6. */
+export function kindAccent(kind: string): ResolvedAccent {
+  return getKindMeta(kind).accent;
+}
+
+/** CSS custom property for rendering a resolved accent dot/swatch. */
+export function accentCssVar(resolved: ResolvedAccent): string {
+  switch (resolved) {
+    case "blue":
+      return "var(--tile-blue)";
+    case "mint":
+      return "var(--tile-mint)";
+    case "amber":
+      return "var(--tile-amber)";
+    case "violet":
+      return "var(--tile-violet)";
+    case "neutral":
+      return "var(--text-muted)";
+  }
+}
+
+/**
+ * Legacy C# decks wrote "mint" on every widget. Detect when every widget in a
+ * loaded profile is "mint" so the UI treats them as "auto".
+ */
+export function isLegacyAllMint(profile: DeckProfile | null | undefined): boolean {
+  if (!profile) return false;
+  let count = 0;
+  for (const page of profile.Pages) {
+    for (const w of page.Widgets) {
+      count += 1;
+      if (w.Accent !== "mint") return false;
+    }
+  }
+  return count > 0;
+}
+
+/** Clone a profile and migrate legacy all-mint accents to "auto". */
+export function normalizeLegacyAccents(profile: DeckProfile): DeckProfile {
+  const copy = cloneProfile(profile);
+  if (!isLegacyAllMint(copy)) return copy;
+  for (const page of copy.Pages) {
+    for (const w of page.Widgets) {
+      w.Accent = "auto";
+    }
+  }
+  return copy;
+}
+
+/**
+ * Resolve the effective accent colour for a widget, implementing spec §6:
+ * - "auto" uses the kind colour table.
+ * - Legacy all-mint profiles are treated as "auto".
+ * - An explicit colour chosen in the inspector always wins.
+ */
+export function accentOf(
+  widget: Pick<DeckWidget, "Kind" | "Accent">,
+  profile?: DeckProfile | null
+): ResolvedAccent {
+  const raw = widget.Accent;
+  if (!raw || raw === "auto") {
+    return kindAccent(widget.Kind);
+  }
+  if (raw === "mint" && isLegacyAllMint(profile)) {
+    return kindAccent(widget.Kind);
+  }
+  if (raw === "blue" || raw === "mint" || raw === "amber" || raw === "violet") {
+    return raw;
+  }
+  return kindAccent(widget.Kind);
+}
+
+export function getKindLabel(kind: string): string {
+  return t(getKindMeta(kind).labelKey);
+}
+
+export function getKindDescription(kind: string): string {
+  return t(getKindMeta(kind).descriptionKey);
+}
+
 export function isDeckKind(kind: string): kind is DeckWidgetKind {
   return VALID_KINDS.has(kind);
+}
+
+export function getPresetCommandMeta(command: string | null | undefined): PresetCommandOption {
+  return PRESET_COMMANDS.find((p) => p.command === command) ?? PRESET_COMMANDS[0];
+}
+
+/**
+ * Default widget size for a given kind and page column count per spec §2:
+ * sliders/pickers/media/mixer span min(columns, 4); toggles/buttons are 1×1.
+ */
+export function defaultSizeForKind(
+  kind: string,
+  columns: number
+): { width: number; height: number } {
+  const meta = getKindMeta(kind);
+  const clampedCols = Math.max(MIN_COLUMNS, Math.min(MAX_COLUMNS, columns));
+  const width = Math.max(1, Math.min(meta.defaultW, clampedCols, 4));
+  const height = Math.max(1, Math.min(meta.defaultH, MAX_WIDGET_HEIGHT));
+  return { width, height };
+}
+
+/**
+ * Remove trailing parenthesised driver suffix from Windows device names.
+ * E.g. "Razer BlackShark V2 Pro (Razer BlackShark V2 Pro)" -> "Razer BlackShark V2 Pro".
+ */
+export function shortName(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const stripped = trimmed
+    .replace(/\s*\([^()]*\)\s*$/, "")
+    .replace(/\s*（[^（）]*）\s*$/, "")
+    .trim();
+  return stripped.length > 0 ? stripped : trimmed;
+}
+
+/**
+ * Resolve display label for a widget:
+ * - Empty Title -> autoName (already shortened)
+ * - Title matching the raw Windows device name -> shortened version (cleans legacy decks)
+ * - Custom Title -> user's Title verbatim
+ */
+export function resolveWidgetTitle(
+  widget: DeckWidget,
+  autoName: string,
+  rawDeviceName?: string | null
+): string {
+  const trimmed = widget.Title.trim();
+  if (!trimmed) return autoName;
+  if (rawDeviceName && trimmed === rawDeviceName.trim()) {
+    return shortName(rawDeviceName);
+  }
+  return trimmed;
+}
+
+/** Validate a launch target: absolute Windows path or http/https/ms-settings URL (<= 2048 chars). */
+export function isValidLaunchTarget(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > 2048) return false;
+  if (/^https?:\/\/[^\s]+$/i.test(trimmed)) {
+    try {
+      const url = new URL(trimmed);
+      return (url.protocol === "http:" || url.protocol === "https:") && url.hostname.length > 0;
+    } catch {
+      return false;
+    }
+  }
+  if (/^ms-settings:[a-z0-9._:/?&=-]*$/i.test(trimmed)) {
+    return true;
+  }
+  // Windows drive-letter absolute path (C:\... or C:/...) or UNC path (\\server\share)
+  if (/^[a-zA-Z]:[\\/][^<>:"|?*\r\n]+$/.test(trimmed)) {
+    return true;
+  }
+  if (/^\\\\[^\\/\s]+\\[^\\/\s]+(?:\\[^<>:"|?*\r\n]*)?$/.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+export function launchTargetShortName(target: string | null | undefined): string {
+  if (!target) return t("controls.launch.default");
+  const trimmed = target.trim();
+  if (!trimmed) return t("controls.launch.default");
+  if (/^ms-settings:/i.test(trimmed)) {
+    const seg = trimmed.slice("ms-settings:".length).split(/[/?#]/)[0];
+    return seg
+      ? t("controls.launch.settingsPage", { name: seg })
+      : t("controls.launch.settings");
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      return new URL(trimmed).hostname.replace(/^www\./, "");
+    } catch {
+      return t("controls.launch.web");
+    }
+  }
+  const parts = trimmed.split(/[\\/]+/).filter(Boolean);
+  const leaf = parts[parts.length - 1] ?? trimmed;
+  return leaf.replace(/\.(exe|lnk|bat|cmd|msc)$/i, "") || leaf;
 }
 
 /** Generate an RFC 4122 v4 UUID compatible with deckhand-core's valid_id(). */
@@ -132,7 +628,7 @@ function isNamed(text: string, max: number): boolean {
 
 /** Legacy pages inherit the deck column width. */
 export function columnsOf(profile: DeckProfile, page: DeckPage): number {
-  if (page.Columns !== null && page.Columns >= 2 && page.Columns <= 6) {
+  if (page.Columns !== null && page.Columns >= MIN_COLUMNS && page.Columns <= MAX_COLUMNS) {
     return page.Columns;
   }
   return profile.Columns;
@@ -182,7 +678,14 @@ export function findSpace(
   width: number,
   height: number
 ): { X: number; Y: number } | null {
-  if (columns < 2 || columns > 6 || width < 1 || width > columns || height < 1 || height > MAX_WIDGET_HEIGHT) {
+  if (
+    columns < MIN_COLUMNS ||
+    columns > MAX_COLUMNS ||
+    width < 1 ||
+    width > columns ||
+    height < 1 ||
+    height > MAX_WIDGET_HEIGHT
+  ) {
     return null;
   }
   for (let y = 0; y <= MAX_ROWS - height; y++) {
@@ -196,18 +699,56 @@ export function findSpace(
 }
 
 /**
- * Mirrors deck::validate() in rust/crates/deckhand-core/src/deck.rs.
- * Returns null if valid, or a Chinese error string matching the host rules.
+ * Strip unset/default optional fields before saving so deck.json stays compact
+ * and byte-compatible with existing decks when new fields are unused.
+ */
+export function cleanWidget(w: DeckWidget): DeckWidget {
+  const out: DeckWidget = {
+    Id: w.Id,
+    Kind: w.Kind,
+    Title: w.Title,
+    X: w.X,
+    Y: w.Y,
+    Width: w.Width,
+    Height: w.Height,
+    Target: w.Target,
+    Text: w.Text,
+    Accent: w.Accent,
+  };
+  if (w.Icon && w.Icon.trim().length > 0) {
+    out.Icon = w.Icon.trim();
+  }
+  if (w.ShowLabel === false) {
+    out.ShowLabel = false;
+  }
+  if (w.ShowValue === false) {
+    out.ShowValue = false;
+  }
+  if (Array.isArray(w.Items) && w.Items.length > 0) {
+    out.Items = [...w.Items];
+  }
+  if (w.Command && w.Command.trim().length > 0) {
+    out.Command = w.Command.trim();
+  }
+  if (w.Value !== undefined && w.Value !== null && Number.isFinite(w.Value)) {
+    out.Value = Math.max(0, Math.min(100, Math.round(w.Value)));
+  }
+  return out;
+}
+
+/**
+ * Mirrors deck::validate() in rust/crates/deckhand-core/src/deck.rs + spec §2.
+ * Returns null if valid, or a localized error string matching the host rules.
  */
 export function validateDeck(profile: DeckProfile): string | null {
   if (
     profile.Version !== 1 ||
-    profile.Columns < 2 ||
-    profile.Columns > 6 ||
+    profile.Columns < MIN_COLUMNS ||
+    profile.Columns > MAX_COLUMNS ||
     profile.Pages.length < 1 ||
     profile.Pages.length > 15
   ) {
-    return "主页配置版本或页面数量无效。";
+    return t("validation.deckMeta");
   }
 
   const ids = new Set<string>();
@@ -224,13 +765,16 @@ export function validateDeck(profile: DeckProfile): string | null {
       positions.has(page.Position) ||
       page.Widgets.length > 40
     ) {
-      return "页面名称、顺序或标识无效；位置编号不能重复。";
+      return t("validation.pageMeta");
     }
     ids.add(page.Id);
     positions.add(page.Position);
 
-    if (page.Columns !== null && (page.Columns < 2 || page.Columns > 6)) {
-      return "页面列数无效。";
+    if (
+      page.Columns !== null &&
+      (!Number.isInteger(page.Columns) || page.Columns < MIN_COLUMNS || page.Columns > MAX_COLUMNS)
+    ) {
+      return t("validation.pageCols", { min: MIN_COLUMNS, max: MAX_COLUMNS });
     }
 
     const cols = columnsOf(profile, page);
@@ -240,9 +784,10 @@ export function validateDeck(profile: DeckProfile): string | null {
         !isValidId(w.Id) ||
         ids.has(w.Id) ||
         !VALID_KINDS.has(w.Kind) ||
-        !isNamed(w.Title, 60) ||
+        !fitsUtf16(w.Title, 60) ||
         (w.Text !== null && !fitsUtf16(w.Text, 500)) ||
         (w.Target !== null && !fitsUtf16(w.Target, 2048)) ||
+        (w.Icon !== undefined && w.Icon !== null && !fitsUtf16(w.Icon, 60)) ||
         !VALID_ACCENTS.has(w.Accent) ||
         !Number.isInteger(w.Width) ||
         w.Width < 1 ||
@@ -257,20 +802,53 @@ export function validateDeck(profile: DeckProfile): string | null {
         w.Y < 0 ||
         w.Y > MAX_ROWS - w.Height
       ) {
-        return "模块内容或尺寸无效。";
+        return t("validation.widgetMeta");
       }
+
+      if (w.Items !== undefined && w.Items !== null) {
+        if (
+          !Array.isArray(w.Items) ||
+          w.Items.length > MAX_ITEMS ||
+          w.Items.some((item) => typeof item !== "string" || !fitsUtf16(item, 2048))
+        ) {
+          return t("validation.itemsLimit", { max: MAX_ITEMS });
+        }
+      }
+
+      if (w.Command !== undefined && w.Command !== null && w.Command !== "") {
+        if (!VALID_PRESET_COMMANDS.has(w.Command)) {
+          return t("validation.presetCommand");
+        }
+      }
+
+      if (w.Value !== undefined && w.Value !== null) {
+        if (!Number.isFinite(w.Value) || w.Value < 0 || w.Value > 100) {
+          return t("validation.presetValue");
+        }
+      }
+
       ids.add(w.Id);
 
       for (let j = 0; j < i; j++) {
         if (intersects(page.Widgets[j], w.X, w.Y, w.Width, w.Height)) {
-          return "模块位置重叠，请移动到空白位置。";
+          return t("validation.overlap");
         }
       }
     }
   }
 
   if (!profile.Pages.some((p) => p.Id === profile.HomePageId)) {
-    return "默认主页不存在。";
+    return t("validation.missingHome");
+  }
+
+  if (
+    profile.FlyoutPageId !== undefined &&
+    profile.FlyoutPageId !== null &&
+    profile.FlyoutPageId !== ""
+  ) {
+    if (!profile.Pages.some((p) => p.Id === profile.FlyoutPageId)) {
+      return t("validation.missingFlyout");
+    }
   }
 
   return null;
@@ -278,6 +856,147 @@ export function validateDeck(profile: DeckProfile): string | null {
 
 export function cloneProfile(profile: DeckProfile): DeckProfile {
   return JSON.parse(JSON.stringify(profile)) as DeckProfile;
+}
+
+/** Omit null/empty FlyoutPageId and strip default optional widget fields before saving. */
+export function cleanProfile(profile: DeckProfile): DeckProfile {
+  const copy = cloneProfile(profile);
+  copy.Pages = copy.Pages.map((p) => ({
+    ...p,
+    Widgets: p.Widgets.map((w) => cleanWidget(w)),
+  }));
+  if (!copy.FlyoutPageId) {
+    delete copy.FlyoutPageId;
+  }
+  return copy;
+}
+
+const DEFAULT_FLYOUT_KINDS: readonly DeckWidgetKind[] = [
+  "output-volume",
+  "output-picker",
+  "input-volume",
+  "media",
+];
+
+/**
+ * Built-in read-only flyout page shown when DeckProfile.FlyoutPageId is null
+ * (legacy decks). Uses deterministic IDs so slider state stays stable.
+ */
+export const BUILTIN_FLYOUT_PAGE: DeckPage = {
+  Id: "00000000-0000-4000-8000-00000000f100",
+  Name: "托盘",
+  Position: 99,
+  Columns: 4,
+  Widgets: DEFAULT_FLYOUT_KINDS.map((kind, i) => ({
+    Id: `00000000-0000-4000-8000-00000000f10${i + 1}`,
+    Kind: kind,
+    Title: "",
+    X: 0,
+    Y: i,
+    Width: 4,
+    Height: 1,
+    Target: null,
+    Text: null,
+    Accent: "auto",
+  })),
+};
+
+/** Create a new editable 托盘 page pre-filled with the 4 default flyout controls. */
+export function createFlyoutDraftPage(profile: DeckProfile): DeckPage {
+  const usedPositions = new Set(profile.Pages.map((p) => p.Position));
+  let position =
+    profile.Pages.length > 0 ? Math.max(...profile.Pages.map((p) => p.Position)) + 1 : 0;
+  if (position > 99 || usedPositions.has(position)) {
+    position = 0;
+    while (usedPositions.has(position) && position < 99) {
+      position += 1;
+    }
+  }
+  return {
+    Id: newUuid(),
+    Name: t("flyout.defaultPageName"),
+    Position: position,
+    Columns: 4,
+    Widgets: DEFAULT_FLYOUT_KINDS.map((kind, i) => ({
+      Id: newUuid(),
+      Kind: kind,
+      Title: "",
+      X: 0,
+      Y: i,
+      Width: 4,
+      Height: 1,
+      Target: null,
+      Text: null,
+      Accent: "auto",
+    })),
+  };
+}
+
+export interface StackedPlacement {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Stacked single-column layout (4 virtual sub-columns) used by the tray flyout
+ * and as a general fallback whenever a grid column would be under 84 px.
+ * Ordered by (Y, X): sliders, pickers, media, mixer, note and performance take
+ * full-width rows; 1×1 toggles, buttons and clock pack 4 per row.
+ */
+export function computeStackedLayout(
+  widgets: readonly DeckWidget[]
+): { ordered: DeckWidget[]; placements: Map<string, StackedPlacement> } {
+  const STACK_COLS = 4;
+  const ordered = [...widgets].sort((a, b) => a.Y - b.Y || a.X - b.X);
+  const placements = new Map<string, StackedPlacement>();
+
+  let curY = 0;
+  let curX = 0;
+
+  for (const w of ordered) {
+    const meta = getKindMeta(w.Kind);
+    let width: number;
+    let height: number;
+
+    if (
+      meta.renderType === "slider" ||
+      meta.renderType === "picker" ||
+      meta.renderType === "media" ||
+      w.Kind === "performance"
+    ) {
+      width = STACK_COLS;
+      height = 1;
+    } else if (meta.renderType === "mixer" || meta.renderType === "note") {
+      width = STACK_COLS;
+      height = Math.max(1, Math.min(MAX_WIDGET_HEIGHT, w.Height));
+    } else {
+      // toggle, button, clock: pack 4 per row
+      width = 1;
+      height = 1;
+    }
+
+    if (curX > 0 && curX + width > STACK_COLS) {
+      curY += 1;
+      curX = 0;
+    }
+
+    placements.set(w.Id, { x: curX, y: curY, width, height });
+
+    if (width >= STACK_COLS) {
+      curY += height;
+      curX = 0;
+    } else {
+      curX += width;
+      if (curX >= STACK_COLS) {
+        curY += 1;
+        curX = 0;
+      }
+    }
+  }
+
+  return { ordered, placements };
 }
 
 /** Immutable append/replace of a widget by ID with full validation. */
@@ -289,13 +1008,14 @@ export function updateWidget(
   const next = cloneProfile(profile);
   const page = next.Pages.find((p) => p.Id === pageId);
   if (!page) {
-    return { profile: null, error: "页面不存在" };
+    return { profile: null, error: t("validation.missingPage") };
   }
-  const idx = page.Widgets.findIndex((w) => w.Id === widget.Id);
+  const cleaned = cleanWidget(widget);
+  const idx = page.Widgets.findIndex((w) => w.Id === cleaned.Id);
   if (idx >= 0) {
-    page.Widgets[idx] = { ...widget };
+    page.Widgets[idx] = cleaned;
   } else {
-    page.Widgets.push({ ...widget });
+    page.Widgets.push(cleaned);
   }
   const err = validateDeck(next);
   if (err) {
@@ -313,7 +1033,7 @@ export function removeWidget(
   const next = cloneProfile(profile);
   const page = next.Pages.find((p) => p.Id === pageId);
   if (!page) {
-    return { profile: null, error: "页面不存在" };
+    return { profile: null, error: t("validation.missingPage") };
   }
   page.Widgets = page.Widgets.filter((w) => w.Id !== widgetId);
   const err = validateDeck(next);
@@ -323,16 +1043,128 @@ export function removeWidget(
   return { profile: next, error: null };
 }
 
+/**
+ * One-click compact repack of a page (draft operation, user still presses Save):
+ * - Preserves order by (Y, X).
+ * - Sliders, pickers, media -> full-width, height 1.
+ * - Mixer -> full-width, keeps its height.
+ * - Toggles, buttons, clock -> 1×1 packed into neat rows.
+ * - Performance -> min(2, cols)×1; Note -> full-width, height 1.
+ */
+export function compactRepackPage(
+  page: DeckPage,
+  columns: number
+): { page: DeckPage; error: null } | { page: null; error: string } {
+  const cols = Math.max(MIN_COLUMNS, Math.min(MAX_COLUMNS, columns));
+  const sorted = [...page.Widgets].sort((a, b) => a.Y - b.Y || a.X - b.X);
+  const packed: DeckWidget[] = [];
+
+  let curY = 0;
+  let curX = 0;
+
+  for (const w of sorted) {
+    const meta = getKindMeta(w.Kind);
+    let width = 1;
+    let height = 1;
+
+    if (
+      meta.renderType === "slider" ||
+      meta.renderType === "picker" ||
+      meta.renderType === "media" ||
+      meta.renderType === "note"
+    ) {
+      width = cols;
+      height = 1;
+    } else if (meta.renderType === "mixer") {
+      width = cols;
+      height = Math.max(1, Math.min(MAX_WIDGET_HEIGHT, w.Height));
+    } else if (w.Kind === "performance") {
+      width = Math.min(2, cols);
+      height = 1;
+    } else {
+      // toggle, button, clock
+      width = 1;
+      height = 1;
+    }
+
+    if (curX > 0 && curX + width > cols) {
+      curY += 1;
+      curX = 0;
+    }
+    if (curY + height > MAX_ROWS) {
+      return { page: null, error: t("validation.compactOverflow") };
+    }
+
+    packed.push(
+      cleanWidget({
+        ...w,
+        X: curX,
+        Y: curY,
+        Width: width,
+        Height: height,
+      })
+    );
+
+    if (width >= cols) {
+      curY += height;
+      curX = 0;
+    } else {
+      curX += width;
+      if (curX >= cols) {
+        curY += 1;
+        curX = 0;
+      }
+    }
+  }
+
+  return {
+    page: {
+      ...page,
+      Widgets: packed,
+    },
+    error: null,
+  };
+}
+
 /** Ordered list of pages sorted by Position ascending. */
 export function orderedPages(profile: DeckProfile): DeckPage[] {
   return [...profile.Pages].sort((a, b) => a.Position - b.Position);
 }
 
-/** Online outputs an audio-cycle tile rotates through, in system order. */
-export function cycleSet(audio: AudioSnapshot, target: string | null): AudioItem[] {
+/** Online outputs an audio-cycle tile rotates through, respecting Items order if set. */
+export function cycleSet(
+  audio: AudioSnapshot,
+  target: string | null,
+  items?: string[] | null
+): AudioItem[] {
+  if (items && items.length > 0) {
+    const byId = new Map(audio.Devices.map((d) => [d.Id, d]));
+    const ordered: AudioItem[] = [];
+    for (const id of items) {
+      const dev = byId.get(id);
+      if (dev && !ordered.some((o) => o.Id === dev.Id)) {
+        ordered.push(dev);
+      }
+    }
+    return ordered;
+  }
   if (!target) return [...audio.Devices];
   const chosen = new Set(target.split("|").filter(Boolean));
   return audio.Devices.filter((d) => chosen.has(d.Id));
+}
+
+/** Devices shown in an output-picker or input-picker, preserving Items order when specified. */
+export function pickerDevices(devices: AudioItem[], items?: string[] | null): AudioItem[] {
+  if (!items || items.length === 0) return [...devices];
+  const byId = new Map(devices.map((d) => [d.Id, d]));
+  const ordered: AudioItem[] = [];
+  for (const id of items) {
+    const dev = byId.get(id);
+    if (dev && !ordered.some((o) => o.Id === dev.Id)) {
+      ordered.push(dev);
+    }
+  }
+  return ordered;
 }
 
 export function nextInCycle(ring: AudioItem[], current: AudioItem | undefined): AudioItem {
@@ -344,6 +1176,11 @@ export function displayBrightnessPercent(display: DisplayItem): number {
   const span = Math.max(1, display.Maximum - display.Minimum);
   const pct = (100 * (display.Current - display.Minimum)) / span;
   return Math.max(0, Math.min(100, Math.round(pct)));
+}
+
+export function isDisplayHdrSupported(display: DisplayItem): boolean {
+  if (typeof display.HdrSupported === "boolean") return display.HdrSupported;
+  return Boolean(display.Color.HdrSupported);
 }
 
 /** Snapshot current audio & display state + optional actions into a SavedScene. */
@@ -404,7 +1241,7 @@ export function buildSceneFromState(
   }
   return {
     Id: newUuid(),
-    Name: name.trim() || "未命名场景",
+    Name: name.trim() || t("studio.scenes.untitled"),
     Steps: steps,
   };
 }

@@ -1,152 +1,119 @@
 <script lang="ts">
-  import { displayBrightnessPercent } from "$lib/deck/rules";
+  import { goto } from "$app/navigation";
+  import { openWindow, setPendingEditTarget, shouldUseMock } from "$lib/api/client";
+  import type { DeckPage } from "$lib/api/types";
+  import { BUILTIN_FLYOUT_PAGE } from "$lib/deck/rules";
+  import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
-  import BrandMark from "$lib/icons/BrandMark.svelte";
   import Icon from "$lib/icons/Icon.svelte";
-  import Fader from "$lib/components/Fader.svelte";
+  import PanelHeader from "$lib/components/PanelHeader.svelte";
+  import DeckGrid from "$lib/components/DeckGrid.svelte";
 
   let now = $state(new Date());
 
+  const profile = $derived(appStore.deck);
+
+  const flyoutPage = $derived.by<DeckPage | null>(() => {
+    if (!profile || !profile.FlyoutPageId) return null;
+    return profile.Pages.find((p) => p.Id === profile.FlyoutPageId) ?? null;
+  });
+
+  const isBuiltInDefault = $derived(profile !== null && flyoutPage === null);
+  const displayPage = $derived<DeckPage | null>(
+    profile ? (flyoutPage ?? BUILTIN_FLYOUT_PAGE) : null
+  );
+  const flyoutTitle = $derived(
+    flyoutPage ? flyoutPage.Name : t("flyout.defaultPageName")
+  );
+
+  const hasPerfWidget = $derived(
+    Boolean(displayPage?.Widgets.some((w) => w.Kind === "performance"))
+  );
+
   $effect(() => {
+    now = new Date();
+    if (hasPerfWidget) {
+      void appStore.sampleMetrics();
+    }
     const timer = setInterval(() => {
       now = new Date();
-    }, 10000);
+      if (hasPerfWidget) {
+        void appStore.sampleMetrics();
+      }
+    }, 2000);
     return () => clearInterval(timer);
   });
 
-  const timeText = $derived.by(() => {
-    const hh = String(now.getHours()).padStart(2, "0");
-    const mm = String(now.getMinutes()).padStart(2, "0");
-    return `${hh}:${mm}`;
-  });
-
-  const devices = $derived(appStore.devices);
-  const defaultOut = $derived(devices?.Audio.Devices.find((d) => d.IsDefault) ?? null);
-  const brightnessDisplays = $derived(
-    devices?.Displays.filter((d) => d.BrightnessSupported) ?? []
-  );
-
-  async function toggleMute(): Promise<void> {
-    if (!devices) return;
-    try {
-      await appStore.sendCommand("audio.mute.set", null, devices.Audio.Muted ? 0 : 1);
-    } catch (err) {
-      appStore.showToast(err instanceof Error ? err.message : "静音切换失败", true);
+  function openFlyoutEditor(): void {
+    const editTarget = flyoutPage ? flyoutPage.Id : "flyout";
+    if (shouldUseMock()) {
+      const next = new URLSearchParams();
+      if (typeof window !== "undefined") {
+        const cur = new URLSearchParams(window.location.search);
+        if (cur.has("mock")) next.set("mock", cur.get("mock") ?? "1");
+        const theme = cur.get("theme");
+        if (theme) next.set("theme", theme);
+        const lang = cur.get("lang");
+        if (lang) next.set("lang", lang);
+      }
+      next.set("edit", editTarget);
+      void goto(`/?${next.toString()}`);
+    } else {
+      setPendingEditTarget(editTarget);
+      void openWindow("main").catch((err) =>
+        appStore.showToast(hostError(null, err instanceof Error ? err.message : undefined), true)
+      );
     }
   }
 </script>
 
 <svelte:head>
-  <title>DeckHand · 快速控制</title>
+  <title>{t("header.flyoutTitle")}</title>
 </svelte:head>
 
-<section class="flyout-stage" aria-label="托盘快速控制">
-  <div class="flyout-panel" role="region" aria-label="快速控制">
-    <header class="flyout-head">
-      <div class="flyout-head__left">
-        <BrandMark size={22} />
-        <div>
-          <div class="flyout-title">快速控制</div>
-          <div class="flyout-time tabular">{timeText}</div>
-        </div>
-      </div>
+<section class="flyout-stage" aria-label={t("header.flyoutAria")}>
+  <div class="flyout-shell">
+    <PanelHeader
+      pages={[]}
+      activePageId={displayPage?.Id ?? ""}
+      homePageId={profile?.HomePageId ?? ""}
+      {now}
+      editing={false}
+      flyout={true}
+      {flyoutTitle}
+      onSelectPage={() => {}}
+      onEnterEdit={openFlyoutEditor}
+    />
 
-      <div class="flyout-head__actions">
-        <a
-          href="/"
-          class="btn btn--ghost btn--icon"
-          title="打开控制面"
-          aria-label="打开控制面"
-        >
-          <Icon name="scene" size="sm" />
-        </a>
-        <a
-          href="/studio"
-          class="btn btn--ghost btn--icon"
-          title="打开工作室"
-          aria-label="打开工作室"
-        >
-          <Icon name="studio" size="sm" />
-        </a>
-        <button
-          type="button"
-          class="btn btn--ghost btn--icon"
-          title={appStore.theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
-          aria-label="切换深浅主题"
-          onclick={() => appStore.toggleTheme()}
-        >
-          <Icon name={appStore.theme === "dark" ? "sun" : "moon"} size="sm" />
-        </button>
-      </div>
-    </header>
+    <main class="flyout-body">
+      {#if appStore.loading && !appStore.devices}
+        <div class="flyout-empty">{t("deck.connectingShort")}</div>
+      {:else if displayPage && appStore.devices}
+        <DeckGrid
+          page={displayPage}
+          {profile}
+          columns={4}
+          devices={appStore.devices}
+          metrics={appStore.metrics}
+          metricsError={appStore.metricsError}
+          {now}
+          editing={false}
+          selectedWidgetId={null}
+          flyout={true}
+        />
 
-    {#if appStore.hostError}
-      <div class="advisory advisory--danger" role="alert">
-        <Icon name="alert" size="sm" />
-        <span>{appStore.hostError}</span>
-      </div>
-    {:else if !devices}
-      <p class="flyout-note">正在连接本地主机…</p>
-    {:else}
-      <div class="flyout-section">
-        <div class="flyout-section__label">音频输出</div>
-        {#if devices.Audio.Error || !defaultOut}
-          <p class="notice-inline">{devices.Audio.Error ?? "没有默认输出设备"}</p>
-        {:else}
-          <div class="flyout-control">
-            <div class="flyout-control__meta">
-              <span class="flyout-control__name">{defaultOut.Name}</span>
-              {#if devices.Audio.Muted}
-                <span class="tag tag--danger">已静音</span>
-              {/if}
-            </div>
-            <div class="flyout-fader-row">
-              <Fader
-                label="主音量"
-                value={Math.round(devices.Audio.Volume * 100)}
-                color="accent"
-                muted={devices.Audio.Muted}
-                onWrite={(v) => appStore.writeNumeric("audio.volume.set", null, v)}
-              />
-              <button
-                type="button"
-                class={["btn", "btn--icon", { "btn--muted-active": devices.Audio.Muted }]}
-                title={devices.Audio.Muted ? "取消静音" : "静音"}
-                aria-label={devices.Audio.Muted ? "取消静音" : "静音"}
-                aria-pressed={devices.Audio.Muted}
-                onclick={() => void toggleMute()}
-              >
-                <Icon name={devices.Audio.Muted ? "mute" : "output-volume"} />
-              </button>
-            </div>
-          </div>
+        {#if isBuiltInDefault}
+          <button
+            type="button"
+            class="flyout-customize-hint"
+            onclick={openFlyoutEditor}
+          >
+            <Icon name="edit" size="xs" />
+            <span>{t("flyout.customizeHint")}</span>
+          </button>
         {/if}
-      </div>
-
-      <div class="flyout-section">
-        <div class="flyout-section__label">显示器亮度</div>
-        {#if brightnessDisplays.length === 0}
-          <p class="notice-inline">没有可调节硬件亮度的屏幕。</p>
-        {:else}
-          {#each brightnessDisplays as disp (disp.Id)}
-            <div class="flyout-control">
-              <div class="flyout-control__meta">
-                <span class="flyout-control__name">{disp.Name}</span>
-                <span class={["tag", { "tag--ochre": disp.Color.Mode === "HDR" }]}>
-                  {disp.Color.Mode === "Unknown" ? "—" : disp.Color.Mode}
-                </span>
-              </div>
-              <Fader
-                label="{disp.Name} 硬件亮度"
-                value={displayBrightnessPercent(disp)}
-                color="ochre"
-                onWrite={(v) => appStore.writeNumeric("display.brightness.set", disp.Id, v)}
-              />
-            </div>
-          {/each}
-        {/if}
-      </div>
-    {/if}
+      {/if}
+    </main>
   </div>
 </section>
 
@@ -155,161 +122,63 @@
     flex: 1;
     min-height: 0;
     width: 100%;
+    height: 100%;
     display: flex;
-    align-items: flex-end;
-    justify-content: flex-end;
-    padding: var(--sp-6);
+    justify-content: center;
     background: var(--bg-canvas);
-    overflow-y: auto;
+    overflow: hidden;
   }
 
-  .flyout-panel {
+  .flyout-shell {
     width: min(356px, 100%);
     max-width: 356px;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-panel);
-    box-shadow: var(--elev-float), inset 0 1px 0 var(--edge-highlight);
-    padding: 14px 16px 16px;
+    height: 100%;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    animation: flyoutRise var(--dur-panel) var(--ease-panel);
+    background: var(--bg-canvas);
+    overflow: hidden;
   }
 
-  @keyframes flyoutRise {
-    from {
-      opacity: 0;
-      transform: translateY(10px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
+  .flyout-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 8px;
   }
 
-  .flyout-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-2);
-    min-width: 0;
-  }
-
-  .flyout-head__left {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .flyout-title {
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.2;
-  }
-
-  .flyout-time {
+  .flyout-empty {
+    padding: 32px 12px;
+    text-align: center;
     font-size: var(--type-caption);
     color: var(--text-muted);
   }
 
-  .flyout-head__actions {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-
-  .flyout-note {
-    margin: 0;
-    font-size: var(--type-caption);
-    color: var(--text-secondary);
-  }
-
-  .flyout-section {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding-top: 12px;
-    border-top: 1px solid var(--border-subtle);
-  }
-
-  .flyout-section__label {
-    font-size: var(--type-caption);
-    font-weight: 600;
-    color: var(--text-secondary);
-  }
-
-  .flyout-control {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .flyout-control__meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .flyout-control__name {
-    font-size: var(--type-body);
-    font-weight: 500;
-    color: var(--text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .flyout-fader-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+  .flyout-customize-hint {
+    margin-top: 8px;
     width: 100%;
-    min-width: 0;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: var(--radius-tile);
+    border: 1px dashed var(--border-subtle);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: var(--type-caption);
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition:
+      border-color var(--dur-state) var(--ease-snap),
+      background-color var(--dur-state) var(--ease-snap),
+      color var(--dur-state) var(--ease-snap);
   }
 
-  @media (max-width: 540px) {
-    .flyout-stage {
-      padding: var(--sp-2);
-      align-items: flex-start;
-      justify-content: flex-start;
-    }
-
-    .flyout-panel {
-      width: min(356px, 100%);
-      max-width: 356px;
-      padding: 12px 14px 14px;
-      gap: 10px;
-    }
-  }
-
-  @media (max-width: 380px) {
-    .flyout-stage {
-      padding: 6px;
-    }
-
-    .flyout-panel {
-      padding: 10px 12px 12px;
-      gap: 10px;
-    }
-  }
-
-  @media (max-height: 360px) {
-    .flyout-stage {
-      padding: 6px;
-    }
-
-    .flyout-panel {
-      padding: 10px 12px;
-      gap: 8px;
-    }
-
-    .flyout-section {
-      padding-top: 8px;
-      gap: 8px;
-    }
+  .flyout-customize-hint:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--text-primary);
   }
 </style>

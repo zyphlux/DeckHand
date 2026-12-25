@@ -1,12 +1,23 @@
 <script lang="ts">
-  import type { DeckWidget, DeviceState } from "$lib/api/types";
+  import type { DeckWidget, DeviceState, PresetCommand } from "$lib/api/types";
   import {
     ACCENT_OPTIONS,
+    accentCssVar,
     DECK_KINDS,
+    getKindLabel,
     getKindMeta,
+    getPresetCommandMeta,
+    isValidLaunchTarget,
+    kindAccent,
+    MAX_ITEMS,
     MAX_ROWS,
     MAX_WIDGET_HEIGHT,
+    PALETTE_GROUPS,
+    PRESET_COMMANDS,
+    shortName,
   } from "$lib/deck/rules";
+  import { t } from "$lib/i18n/index.svelte";
+  import { ICON_PICKER_OPTIONS } from "$lib/icons/catalog";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -33,45 +44,113 @@
   let kind = $state("note");
   let target = $state("");
   let text = $state("");
-  let accent = $state("blue");
+  let accent = $state("auto");
+  let iconOverride = $state<string>("");
+  let showLabel = $state(true);
+  let showValue = $state(true);
+  let items = $state<string[]>([]);
+  let command = $state<PresetCommand>("audio.volume.set");
+  let presetValue = $state<number>(50);
   let xVal = $state<number | string>(0);
   let yVal = $state<number | string>(0);
-  let selectedCycleIds = $state<string[]>([]);
   let formError = $state("");
+  let iconPickerOpen = $state(false);
 
-  // Sync local draft fields whenever the selected widget or its geometry changes.
+  let syncedWidgetId = "";
+
+  // Re-sync local inputs when switching widgets; also keep X/Y synced after grid drags.
   $effect(() => {
     if (!widget) {
+      syncedWidgetId = "";
       formError = "";
       return;
     }
+
+    xVal = widget.X;
+    yVal = widget.Y;
+
+    if (widget.Id === syncedWidgetId) return;
+    syncedWidgetId = widget.Id;
+
     title = widget.Title;
     kind = widget.Kind;
     target = widget.Target ?? "";
     text = widget.Text ?? "";
-    accent = widget.Accent;
-    xVal = widget.X;
-    yVal = widget.Y;
+    accent = widget.Accent || "auto";
+    iconOverride = widget.Icon ?? "";
+    showLabel = widget.ShowLabel !== false;
+    showValue = widget.ShowValue !== false;
+    command = (getPresetCommandMeta(widget.Command).command) as PresetCommand;
+    presetValue =
+      widget.Value !== undefined && widget.Value !== null && Number.isFinite(widget.Value)
+        ? Math.max(0, Math.min(100, Math.round(widget.Value)))
+        : 50;
     formError = "";
+    iconPickerOpen = false;
 
-    if (widget.Kind === "audio-cycle") {
-      if (!widget.Target) {
-        selectedCycleIds = devices.Audio.Devices.map((d) => d.Id);
-      } else {
-        const chosen = new Set(widget.Target.split("|").filter(Boolean));
-        selectedCycleIds = devices.Audio.Devices.filter((d) => chosen.has(d.Id)).map((d) => d.Id);
-      }
+    if (Array.isArray(widget.Items) && widget.Items.length > 0) {
+      items = [...widget.Items];
+    } else if (widget.Kind === "audio-cycle" && widget.Target) {
+      items = widget.Target.split("|").filter(Boolean);
     } else {
-      selectedCycleIds = devices.Audio.Devices.map((d) => d.Id);
+      items = [];
     }
   });
 
+  const kindGroups = $derived(
+    PALETTE_GROUPS.map((g) => ({
+      group: g,
+      kinds: DECK_KINDS.filter((k) => getKindMeta(k).group === g.key),
+    }))
+  );
+
+  const meta = $derived(getKindMeta(kind));
+  const resolvedAutoAccent = $derived(kindAccent(kind));
+  const autoAccentLabel = $derived(t(`accents.${resolvedAutoAccent}`));
+  const presetMeta = $derived(getPresetCommandMeta(command));
+
+  const supportsItems = $derived(
+    kind === "output-picker" || kind === "input-picker" || kind === "audio-cycle"
+  );
+
+  const supportsShowValue = $derived(
+    meta.renderType === "slider" ||
+      meta.renderType === "mixer" ||
+      kind === "performance" ||
+      kind === "preset"
+  );
+
+  const availableItemPool = $derived.by(() => {
+    if (kind === "input-picker") {
+      return (devices.Input?.Devices ?? []).map((d) => ({ id: d.Id, name: shortName(d.Name), raw: d.Name }));
+    }
+    return devices.Audio.Devices.map((d) => ({ id: d.Id, name: shortName(d.Name), raw: d.Name }));
+  });
+
+  const orderedSelectedItems = $derived(
+    items.map((id) => {
+      const found = availableItemPool.find((d) => d.id === id);
+      return {
+        id,
+        name: found ? found.name : t("inspector.offlineDevice"),
+        offline: !found,
+      };
+    })
+  );
+
+  const unselectedPoolItems = $derived(
+    availableItemPool.filter((d) => !items.includes(d.id))
+  );
+
   const targetChoices = $derived.by(() => {
     if (kind === "audio-device") {
-      return devices.Audio.Devices.map((d) => ({ id: d.Id, name: d.Name }));
+      return devices.Audio.Devices.map((d) => ({ id: d.Id, name: shortName(d.Name) }));
     }
-    if (kind === "display-brightness" || kind === "display-sdr") {
-      return devices.Displays.map((d) => ({ id: d.Id, name: d.Name }));
+    if (kind === "display-brightness" || kind === "display-sdr" || kind === "hdr") {
+      return devices.Displays.map((d) => ({ id: d.Id, name: shortName(d.Name) }));
+    }
+    if (kind === "app-volume") {
+      return (devices.Apps ?? []).map((a) => ({ id: a.Id, name: a.Name }));
     }
     if (kind === "action") {
       return devices.Actions.map((a) => ({ id: a.Id, name: a.Name }));
@@ -80,67 +159,228 @@
       return devices.Scenes.map((s) => ({ id: s.Id, name: s.Name }));
     }
     if (kind === "bluetooth") {
-      return devices.Bluetooth.map((b) => ({ id: b.Id, name: b.Name }));
+      return devices.Bluetooth.map((b) => ({ id: b.Id, name: shortName(b.Name) }));
+    }
+    if (kind === "preset") {
+      if (presetMeta.targetType === "display") {
+        return devices.Displays.map((d) => ({ id: d.Id, name: shortName(d.Name) }));
+      }
+      if (presetMeta.targetType === "app") {
+        return (devices.Apps ?? []).map((a) => ({ id: a.Id, name: a.Name }));
+      }
     }
     return [] as Array<{ id: string; name: string }>;
   });
 
-  const requiresTarget = $derived(
+  const showTargetSelect = $derived(
     kind === "audio-device" ||
       kind === "display-brightness" ||
       kind === "display-sdr" ||
+      kind === "hdr" ||
+      kind === "app-volume" ||
       kind === "action" ||
       kind === "scene" ||
-      kind === "bluetooth"
+      kind === "bluetooth" ||
+      (kind === "preset" && presetMeta.targetType !== "none")
   );
 
   const hasOfflineSavedTarget = $derived(
-    requiresTarget && target.length > 0 && !targetChoices.some((c) => c.id === target)
+    showTargetSelect && target.length > 0 && !targetChoices.some((c) => c.id === target)
   );
 
+  const launchValidationError = $derived.by(() => {
+    if (kind !== "launch") return "";
+    const trimmed = target.trim();
+    if (!trimmed) return "";
+    return isValidLaunchTarget(trimmed)
+      ? ""
+      : t("inspector.launchTargetInvalid");
+  });
+
+  const selectedIconOption = $derived(
+    iconOverride ? ICON_PICKER_OPTIONS.find((opt) => opt.key === iconOverride) ?? null : null
+  );
+
+  const sizePresets = $derived.by(() => {
+    const raw: Array<{ w: number; h: number }> = [
+      { w: 1, h: 1 },
+      { w: 2, h: 1 },
+      { w: Math.min(4, columns), h: 1 },
+      { w: Math.min(2, columns), h: 2 },
+      { w: Math.min(4, columns), h: 2 },
+      { w: Math.min(4, columns), h: 3 },
+    ];
+    if (columns > 4) {
+      raw.push({ w: columns, h: 1 });
+    }
+    const seen = new Set<string>();
+    const list: Array<{ w: number; h: number; label: string }> = [];
+    for (const p of raw) {
+      const w = Math.max(1, Math.min(columns, p.w));
+      const h = Math.max(1, Math.min(MAX_WIDGET_HEIGHT, p.h));
+      const key = `${w}x${h}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push({ w, h, label: `${w}×${h}` });
+      }
+    }
+    return list;
+  });
+
+  function commitPatch(patch: Partial<DeckWidget>): void {
+    if (!widget) return;
+    formError = "";
+    const err = onUpdateWidget({
+      ...widget,
+      ...patch,
+    });
+    if (err) {
+      formError = err;
+    }
+  }
+
   function handleKindChange(nextKind: string): void {
+    if (!widget) return;
     kind = nextKind;
-    const meta = getKindMeta(nextKind);
-    title = meta.label;
-    accent = meta.accent;
+    accent = "auto";
     target = "";
+    items = [];
+    iconOverride = "";
     formError = "";
 
-    if (nextKind === "audio-cycle") {
-      selectedCycleIds = devices.Audio.Devices.map((d) => d.Id);
-    } else if (nextKind === "audio-device") {
+    let nextCmd: PresetCommand | undefined = undefined;
+    let nextVal: number | undefined = undefined;
+
+    if (nextKind === "audio-device") {
       target = (devices.Audio.Devices.find((d) => !d.IsDefault) ?? devices.Audio.Devices[0])?.Id ?? "";
-    } else if (nextKind === "display-brightness" || nextKind === "display-sdr") {
+    } else if (nextKind === "display-brightness" || nextKind === "display-sdr" || nextKind === "hdr") {
       target = devices.Displays[0]?.Id ?? "";
+    } else if (nextKind === "app-volume") {
+      target = devices.Apps?.[0]?.Id ?? "";
     } else if (nextKind === "action") {
       target = devices.Actions[0]?.Id ?? "";
     } else if (nextKind === "scene") {
       target = devices.Scenes[0]?.Id ?? "";
     } else if (nextKind === "bluetooth") {
       target = devices.Bluetooth[0]?.Id ?? "";
+    } else if (nextKind === "preset") {
+      command = "audio.volume.set";
+      presetValue = 50;
+      nextCmd = "audio.volume.set";
+      nextVal = 50;
     }
 
-    if (widget) {
-      const err = onUpdateWidget({
-        ...widget,
-        Kind: nextKind,
-        Title: title,
-        Accent: accent,
-        Target: nextKind === "audio-cycle" ? null : target || null,
-        Text: nextKind === "note" ? text : null,
-      });
-      if (err) formError = err;
+    commitPatch({
+      Kind: nextKind,
+      Title: "",
+      Accent: accent,
+      Icon: null,
+      Target: target || null,
+      Text: nextKind === "note" ? text : null,
+      Items: null,
+      Command: nextCmd ?? null,
+      Value: nextVal ?? null,
+    });
+    title = "";
+  }
+
+  function handleTitleInput(): void {
+    commitPatch({ Title: title });
+  }
+
+  function handleTargetSelectChange(nextTarget: string): void {
+    target = nextTarget;
+    commitPatch({ Target: nextTarget || null });
+  }
+
+  function handleLaunchTargetInput(): void {
+    if (!widget) return;
+    const trimmed = target.trim();
+    if (trimmed && !isValidLaunchTarget(trimmed)) {
+      return;
     }
+    commitPatch({ Target: trimmed || null });
+  }
+
+  function handleNoteInput(): void {
+    commitPatch({ Text: text });
+  }
+
+  function handlePresetCommandChange(nextCmd: string): void {
+    command = nextCmd as PresetCommand;
+    const pMeta = getPresetCommandMeta(nextCmd);
+    let nextTarget: string | null = null;
+    if (pMeta.targetType === "display") {
+      nextTarget = devices.Displays[0]?.Id ?? null;
+    } else if (pMeta.targetType === "app") {
+      nextTarget = devices.Apps?.[0]?.Id ?? null;
+    }
+    target = nextTarget ?? "";
+    commitPatch({ Command: command, Target: nextTarget, Value: presetValue });
+  }
+
+  function handlePresetValueChange(nextVal: number): void {
+    const clamped = Math.max(0, Math.min(100, Math.round(nextVal)));
+    presetValue = clamped;
+    commitPatch({ Command: command, Value: clamped });
+  }
+
+  function handleIconSelect(nextIcon: string): void {
+    iconOverride = nextIcon;
+    commitPatch({ Icon: nextIcon || null });
   }
 
   function handleAccentSelect(nextAccent: string): void {
     accent = nextAccent;
-    if (!widget) return;
-    const err = onUpdateWidget({ ...widget, Accent: nextAccent });
-    if (err) formError = err;
+    commitPatch({ Accent: nextAccent });
   }
 
-  function handleResize(dw: number, dh: number): void {
+  function handleToggleShowLabel(): void {
+    showLabel = !showLabel;
+    commitPatch({ ShowLabel: showLabel });
+  }
+
+  function handleToggleShowValue(): void {
+    showValue = !showValue;
+    commitPatch({ ShowValue: showValue });
+  }
+
+  function commitItems(nextItems: string[]): void {
+    items = nextItems;
+    commitPatch({
+      Items: nextItems.length > 0 ? nextItems : null,
+      Target: kind === "audio-cycle" ? null : widget?.Target ?? null,
+    });
+  }
+
+  function addItem(id: string): void {
+    if (items.includes(id) || items.length >= MAX_ITEMS) return;
+    commitItems([...items, id]);
+  }
+
+  function removeItem(id: string): void {
+    commitItems(items.filter((x) => x !== id));
+  }
+
+  function moveItem(index: number, delta: -1 | 1): void {
+    const nextIdx = index + delta;
+    if (nextIdx < 0 || nextIdx >= items.length) return;
+    const copy = [...items];
+    const [picked] = copy.splice(index, 1);
+    copy.splice(nextIdx, 0, picked);
+    commitItems(copy);
+  }
+
+  function applySizePreset(w: number, h: number): void {
+    if (!widget) return;
+    const nextW = Math.max(1, Math.min(columns, w));
+    const nextH = Math.max(1, Math.min(MAX_WIDGET_HEIGHT, h));
+    const nextX = Math.min(widget.X, Math.max(0, columns - nextW));
+    const nextY = Math.min(widget.Y, Math.max(0, MAX_ROWS - nextH));
+    commitPatch({ X: nextX, Y: nextY, Width: nextW, Height: nextH });
+  }
+
+  function handleResizeDelta(dw: number, dh: number): void {
     if (!widget) return;
     const nextW = Math.max(1, Math.min(columns - widget.X, widget.Width + dw));
     const nextH = Math.max(
@@ -148,69 +388,21 @@
       Math.min(MAX_WIDGET_HEIGHT, Math.min(MAX_ROWS - widget.Y, widget.Height + dh))
     );
     if (nextW === widget.Width && nextH === widget.Height) return;
-    const err = onUpdateWidget({ ...widget, Width: nextW, Height: nextH });
-    formError = err ?? "";
+    commitPatch({ Width: nextW, Height: nextH });
   }
 
-  function toggleCycleDevice(id: string): void {
-    if (selectedCycleIds.includes(id)) {
-      selectedCycleIds = selectedCycleIds.filter((item) => item !== id);
-    } else {
-      selectedCycleIds = [...selectedCycleIds, id];
-    }
-  }
-
-  function handleApply(e: Event): void {
+  function handleApplyCoords(e: Event): void {
     e.preventDefault();
     if (!widget) return;
-    formError = "";
-
-    const cleanTitle = title.trim();
-    if (!cleanTitle) {
-      formError = "显示名称不能为空。";
-      return;
-    }
-
     const xStr = String(xVal ?? "").trim();
     const yStr = String(yVal ?? "").trim();
     const col = xStr === "" ? Number.NaN : Number(xStr);
     const row = yStr === "" ? Number.NaN : Number(yStr);
     if (!Number.isInteger(col) || !Number.isInteger(row)) {
-      formError = "坐标请输入整数。";
+      formError = t("inspector.coordsIntError");
       return;
     }
-
-    let boundTarget: string | null = target.trim() ? target.trim() : null;
-    if (kind === "audio-cycle") {
-      if (selectedCycleIds.length < 2) {
-        formError = "循环输出至少选择两个设备。";
-        return;
-      }
-      // Selecting every device stores null so newly connected devices join the cycle automatically.
-      boundTarget =
-        selectedCycleIds.length === devices.Audio.Devices.length
-          ? null
-          : selectedCycleIds.join("|");
-    }
-
-    const err = onUpdateWidget({
-      ...widget,
-      Kind: kind,
-      Title: cleanTitle,
-      X: col,
-      Y: row,
-      Target: boundTarget,
-      Text: kind === "note" ? text : null,
-      Accent: accent,
-    });
-    if (err) {
-      formError = err;
-    }
-  }
-
-  function handleRemove(): void {
-    if (!widget) return;
-    onRemoveWidget(widget.Id);
+    commitPatch({ X: col, Y: row });
   }
 </script>
 
@@ -218,103 +410,300 @@
   <button
     type="button"
     class="inspector-backdrop"
-    aria-label="关闭属性面板"
+    aria-label={t("inspector.closeAria")}
     onclick={onCloseSheet}
   ></button>
 {/if}
 
-<aside class={["inspector", { "is-sheet-open": sheetOpen }]} aria-label="模块属性">
+<aside class={["inspector", { "is-sheet-open": sheetOpen }]} aria-label={t("inspector.title")}>
   <div class="inspector__head">
-    <h2 class="inspector__title">模块属性</h2>
+    <h2 class="inspector__title">{t("inspector.title")}</h2>
     <button
       type="button"
-      class="btn btn--ghost btn--icon inspector__close"
-      aria-label="关闭属性面板"
+      class="icon-btn inspector__close"
+      aria-label={t("inspector.closeAria")}
       onclick={onCloseSheet}
     >
-      <Icon name="close" />
+      <Icon name="close" size="sm" />
     </button>
   </div>
 
   {#if !widget}
-    <p class="inspector__empty">点选画布中的任意模块，或从下方模块库添加新模块。</p>
+    <p class="inspector__empty">{t("inspector.empty")}</p>
   {:else}
-    <form class="inspector-form" onsubmit={handleApply}>
+    <div class="inspector-form">
+      <!-- Kind -->
       <label class="field">
-        <span class="field__label">显示名称</span>
-        <input class="input" type="text" maxlength="60" bind:value={title} />
-      </label>
-
-      <label class="field">
-        <span class="field__label">模块类型</span>
+        <span class="field__label">{t("inspector.kind")}</span>
         <select
           class="select"
           value={kind}
           onchange={(e) => handleKindChange((e.currentTarget as HTMLSelectElement).value)}
         >
-          {#each DECK_KINDS as k}
-            <option value={k}>{getKindMeta(k).label}</option>
+          {#each kindGroups as g (g.group.key)}
+            <optgroup label={t(g.group.labelKey)}>
+              {#each g.kinds as k (k)}
+                <option value={k}>{getKindLabel(k)}</option>
+              {/each}
+            </optgroup>
           {/each}
         </select>
       </label>
 
-      {#if kind === "audio-cycle"}
-        <div class="field">
-          <span class="field__label">循环输出范围</span>
-          <div class="cycle-checklist">
-            {#each devices.Audio.Devices as dev (dev.Id)}
-              <label class="check-row">
-                <input
-                  type="checkbox"
-                  checked={selectedCycleIds.includes(dev.Id)}
-                  onchange={() => toggleCycleDevice(dev.Id)}
-                />
-                <span>{dev.Name}</span>
-              </label>
-            {/each}
-          </div>
-          <span class="field-hint">全选时新接入的设备也会自动加入循环。</span>
-        </div>
-      {:else if requiresTarget}
+      <!-- Title -->
+      <label class="field">
+        <span class="field__label">{t("inspector.customTitle")}</span>
+        <input
+          class="input"
+          type="text"
+          maxlength="60"
+          placeholder={t("inspector.customTitlePlaceholder")}
+          bind:value={title}
+          oninput={handleTitleInput}
+        />
+      </label>
+
+      <!-- Preset command & value -->
+      {#if kind === "preset"}
         <label class="field">
-          <span class="field__label">绑定设备或操作</span>
-          <select class="select" bind:value={target}>
-            <option value="">请选择绑定对象</option>
+          <span class="field__label">{t("inspector.presetAction")}</span>
+          <select
+            class="select"
+            value={command}
+            onchange={(e) => handlePresetCommandChange((e.currentTarget as HTMLSelectElement).value)}
+          >
+            {#each PRESET_COMMANDS as opt (opt.command)}
+              <option value={opt.command}>{t(opt.labelKey)}</option>
+            {/each}
+          </select>
+        </label>
+
+        <div class="field">
+          <div class="field__row">
+            <span class="field__label">{t("inspector.targetValue")}</span>
+            <span class="preset-num tabular">{presetValue}%</span>
+          </div>
+          <input
+            class="range-input"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value={presetValue}
+            oninput={(e) =>
+              handlePresetValueChange(Number((e.currentTarget as HTMLInputElement).value))
+            }
+          />
+        </div>
+      {/if}
+
+      <!-- Target picker -->
+      {#if showTargetSelect}
+        <label class="field">
+          <span class="field__label">{t("inspector.target")}</span>
+          <select
+            class="select"
+            value={target}
+            onchange={(e) => handleTargetSelectChange((e.currentTarget as HTMLSelectElement).value)}
+          >
+            <option value="">{t("inspector.selectTarget")}</option>
             {#each targetChoices as choice (choice.id)}
               <option value={choice.id}>{choice.name}</option>
             {/each}
             {#if hasOfflineSavedTarget}
-              <option value={target}>已离线 / 已删除的原目标</option>
+              <option value={target}>{t("inspector.offlineSavedTarget", { target })}</option>
             {/if}
           </select>
         </label>
-      {:else}
-        <div class="field">
-          <span class="field__label">绑定设备</span>
-          <div class="auto-bind-note">
-            {kind === "output-volume" || kind === "input-volume"
-              ? "自动跟随系统默认设备"
-              : "无需绑定设备"}
-          </div>
-        </div>
       {/if}
 
-      {#if kind === "note"}
+      <!-- Launch target text input with inline validation -->
+      {#if kind === "launch"}
         <label class="field">
-          <span class="field__label">文字内容</span>
-          <textarea class="textarea" maxlength="500" bind:value={text}></textarea>
+          <span class="field__label">{t("inspector.launchTarget")}</span>
+          <input
+            class={["input", "mono-input", { "is-invalid": Boolean(launchValidationError) }]}
+            type="text"
+            maxlength="2048"
+            placeholder={t("inspector.launchTargetPlaceholder")}
+            bind:value={target}
+            oninput={handleLaunchTargetInput}
+          />
+          {#if launchValidationError}
+            <span class="field-error" role="alert">{launchValidationError}</span>
+          {:else}
+            <span class="field-hint">{t("inspector.launchTargetHint")}</span>
+          {/if}
         </label>
       {/if}
 
+      <!-- Items multi-select with reorder -->
+      {#if supportsItems}
+        <div class="field">
+          <div class="field__row">
+            <span class="field__label">{t("inspector.itemsLabel")}</span>
+            <span class="field-count tabular">{items.length}/{MAX_ITEMS}</span>
+          </div>
+
+          {#if orderedSelectedItems.length > 0}
+            <div class="ordered-list">
+              {#each orderedSelectedItems as item, i (item.id)}
+                <div class="ordered-row">
+                  <span class={["ordered-name", { "is-offline": item.offline }]}>{item.name}</span>
+                  <div class="ordered-btns">
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      title={t("common.moveUp")}
+                      aria-label={t("inspector.moveUpNamed", { name: item.name })}
+                      disabled={i === 0}
+                      onclick={() => moveItem(i, -1)}
+                    >
+                      <Icon name="arrow-up" size="xs" />
+                    </button>
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      title={t("common.moveDown")}
+                      aria-label={t("inspector.moveDownNamed", { name: item.name })}
+                      disabled={i === orderedSelectedItems.length - 1}
+                      onclick={() => moveItem(i, 1)}
+                    >
+                      <Icon name="arrow-down" size="xs" />
+                    </button>
+                    <button
+                      type="button"
+                      class="mini-btn mini-btn--danger"
+                      title={t("common.remove")}
+                      aria-label={t("inspector.removeNamed", { name: item.name })}
+                      onclick={() => removeItem(item.id)}
+                    >
+                      <Icon name="close" size="xs" />
+                    </button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {:else}
+            <span class="field-hint">{t("inspector.itemsEmptyHint")}</span>
+          {/if}
+
+          {#if unselectedPoolItems.length > 0 && items.length < MAX_ITEMS}
+            <div class="add-chip-list">
+              {#each unselectedPoolItems as dev (dev.id)}
+                <button
+                  type="button"
+                  class="add-chip"
+                  title={t("inspector.addItemTitle", { name: dev.raw })}
+                  onclick={() => addItem(dev.id)}
+                >
+                  <Icon name="plus" size="xs" />
+                  <span>{dev.name}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/if}
+
+      <!-- Note text -->
+      {#if kind === "note"}
+        <label class="field">
+          <span class="field__label">{t("inspector.noteText")}</span>
+          <textarea
+            class="textarea"
+            maxlength="500"
+            bind:value={text}
+            oninput={handleNoteInput}
+          ></textarea>
+        </label>
+      {/if}
+
+      <!-- Icon picker -->
       <div class="field">
-        <span class="field__label">强调色</span>
+        <div class="field__row">
+          <span class="field__label">{t("inspector.icon")}</span>
+          <button
+            type="button"
+            class="link-btn"
+            onclick={() => (iconPickerOpen = !iconPickerOpen)}
+          >
+            {iconPickerOpen
+              ? t("inspector.collapse")
+              : iconOverride
+                ? t("inspector.changeIcon")
+                : t("inspector.chooseIcon")}
+          </button>
+        </div>
+
+        {#if iconPickerOpen}
+          <div class="icon-grid">
+            <button
+              type="button"
+              class={["icon-cell", { "is-selected": iconOverride === "" }]}
+              title={t("inspector.autoIconTitle")}
+              aria-pressed={iconOverride === ""}
+              onclick={() => handleIconSelect("")}
+            >
+              <span class="icon-cell__auto">{t("common.auto")}</span>
+            </button>
+            {#each ICON_PICKER_OPTIONS as opt (opt.key)}
+              <button
+                type="button"
+                class={["icon-cell", { "is-selected": iconOverride === opt.key }]}
+                title={t(opt.labelKey)}
+                aria-label={t(opt.labelKey)}
+                aria-pressed={iconOverride === opt.key}
+                onclick={() => handleIconSelect(opt.key)}
+              >
+                <Icon name={opt.key} size="sm" />
+              </button>
+            {/each}
+          </div>
+        {:else}
+          <div class="icon-preview-row">
+            <span class="icon-preview-box">
+              <Icon name={iconOverride || kind} size="sm" />
+            </span>
+            <span class="field-hint">
+              {selectedIconOption
+                ? t(selectedIconOption.labelKey)
+                : iconOverride || t("inspector.autoIconHint")}
+            </span>
+          </div>
+        {/if}
+      </div>
+
+      <!-- Accent -->
+      <div class="field">
+        <span class="field__label">{t("inspector.accent")}</span>
         <div class="swatch-row">
+          <button
+            type="button"
+            class={["swatch-auto", { "is-selected": accent === "auto" }]}
+            title={t("inspector.autoAccentTitle", { color: autoAccentLabel })}
+            aria-label={t("inspector.autoAccentTitle", { color: autoAccentLabel })}
+            aria-pressed={accent === "auto"}
+            onclick={() => handleAccentSelect("auto")}
+          >
+            <span
+              class={[
+                "swatch__dot",
+                "swatch__dot--sm",
+                { "is-neutral": resolvedAutoAccent === "neutral" },
+              ]}
+              style="background: {accentCssVar(resolvedAutoAccent)}"
+              aria-hidden="true"
+            ></span>
+            <span>{t("accents.auto")}</span>
+          </button>
+
           {#each ACCENT_OPTIONS as opt (opt.key)}
             <button
               type="button"
               class={["swatch", { "is-selected": accent === opt.key }]}
-              title={opt.label}
-              aria-label={opt.label}
+              title={t(opt.labelKey)}
+              aria-label={t(opt.labelKey)}
               aria-pressed={accent === opt.key}
               onclick={() => handleAccentSelect(opt.key)}
             >
@@ -324,114 +713,179 @@
         </div>
       </div>
 
+      <!-- ShowLabel / ShowValue -->
+      <div class="toggle-group">
+        <button
+          type="button"
+          class="toggle-row"
+          role="switch"
+          aria-checked={showLabel}
+          onclick={handleToggleShowLabel}
+        >
+          <span>{t("inspector.showLabel")}</span>
+          <span class="switch" data-checked={showLabel} aria-hidden="true"></span>
+        </button>
+
+        {#if supportsShowValue}
+          <button
+            type="button"
+            class="toggle-row"
+            role="switch"
+            aria-checked={showValue}
+            onclick={handleToggleShowValue}
+          >
+            <span>{t("inspector.showValue")}</span>
+            <span class="switch" data-checked={showValue} aria-hidden="true"></span>
+          </button>
+        {/if}
+      </div>
+
+      <!-- Size presets + fine steppers -->
       <div class="field">
-        <span class="field__label">尺寸（当前 {widget.Width} × {widget.Height} 格）</span>
+        <span class="field__label">
+          {t("inspector.sizeLabel", { w: widget.Width, h: widget.Height })}
+        </span>
+        <div class="preset-sizes">
+          {#each sizePresets as p (p.label)}
+            <button
+              type="button"
+              class={[
+                "size-chip",
+                { "is-active": widget.Width === p.w && widget.Height === p.h },
+              ]}
+              onclick={() => applySizePreset(p.w, p.h)}
+            >
+              {p.label}
+            </button>
+          {/each}
+        </div>
+
         <div class="size-controls">
           <button
             type="button"
             class="size-btn"
-            aria-label="减小宽度"
+            aria-label={t("inspector.shrinkWidth")}
             disabled={widget.Width <= 1}
-            onclick={() => handleResize(-1, 0)}
+            onclick={() => handleResizeDelta(-1, 0)}
           >
-            宽 −
+            {t("inspector.widthMinus")}
           </button>
           <button
             type="button"
             class="size-btn"
-            aria-label="增加宽度"
+            aria-label={t("inspector.growWidth")}
             disabled={widget.X + widget.Width >= columns}
-            onclick={() => handleResize(1, 0)}
+            onclick={() => handleResizeDelta(1, 0)}
           >
-            宽 +
+            {t("inspector.widthPlus")}
           </button>
           <button
             type="button"
             class="size-btn"
-            aria-label="减小高度"
+            aria-label={t("inspector.shrinkHeight")}
             disabled={widget.Height <= 1}
-            onclick={() => handleResize(0, -1)}
+            onclick={() => handleResizeDelta(0, -1)}
           >
-            高 −
+            {t("inspector.heightMinus")}
           </button>
           <button
             type="button"
             class="size-btn"
-            aria-label="增加高度"
+            aria-label={t("inspector.growHeight")}
             disabled={widget.Height >= MAX_WIDGET_HEIGHT || widget.Y + widget.Height >= MAX_ROWS}
-            onclick={() => handleResize(0, 1)}
+            onclick={() => handleResizeDelta(0, 1)}
           >
-            高 +
+            {t("inspector.heightPlus")}
           </button>
         </div>
       </div>
 
+      <!-- Coordinates -->
       <details class="coord-details">
-        <summary>坐标位置（列 {widget.X}，行 {widget.Y}）</summary>
-        <div class="coord-grid">
-          <label class="field">
-            <span class="field__label">列 X</span>
-            <input
-              class="input"
-              type="number"
-              min="0"
-              max={Math.max(0, columns - widget.Width)}
-              bind:value={xVal}
-            />
-          </label>
-          <label class="field">
-            <span class="field__label">行 Y</span>
-            <input
-              class="input"
-              type="number"
-              min="0"
-              max={Math.max(0, MAX_ROWS - widget.Height)}
-              bind:value={yVal}
-            />
-          </label>
-        </div>
+        <summary>{t("inspector.gridCoords", { x: widget.X, y: widget.Y })}</summary>
+        <form class="coord-form" onsubmit={handleApplyCoords}>
+          <div class="coord-grid">
+            <label class="field">
+              <span class="field__label">{t("inspector.colX")}</span>
+              <input
+                class="input"
+                type="number"
+                min="0"
+                max={Math.max(0, columns - widget.Width)}
+                bind:value={xVal}
+              />
+            </label>
+            <label class="field">
+              <span class="field__label">{t("inspector.rowY")}</span>
+              <input
+                class="input"
+                type="number"
+                min="0"
+                max={Math.max(0, MAX_ROWS - widget.Height)}
+                bind:value={yVal}
+              />
+            </label>
+          </div>
+          <button type="submit" class="btn coord-apply">{t("inspector.moveToCoords")}</button>
+        </form>
       </details>
 
       {#if formError}
-        <p class="form-error" role="alert">{formError}</p>
+        <p class="field-error" role="alert">{formError}</p>
       {/if}
 
-      <div class="inspector__actions">
-        <button type="submit" class="btn btn--primary">应用修改</button>
-        <button type="button" class="btn btn--danger" onclick={handleRemove}>
-          移除模块
-        </button>
-      </div>
-    </form>
+      <button
+        type="button"
+        class="btn btn--danger remove-btn"
+        onclick={() => widget && onRemoveWidget(widget.Id)}
+      >
+        <Icon name="trash" size="sm" />
+        <span>{t("inspector.removeControl")}</span>
+      </button>
+    </div>
   {/if}
 </aside>
 
 <style>
   .inspector {
-    width: 300px;
+    width: 296px;
     flex-shrink: 0;
     background: var(--bg-surface);
     border-left: 1px solid var(--border-subtle);
     display: flex;
     flex-direction: column;
     overflow-y: auto;
-    padding: var(--sp-4);
-    gap: var(--sp-3);
+    padding: 12px 14px 16px;
+    gap: 10px;
   }
 
   .inspector__head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    padding-bottom: var(--sp-2);
+    padding-bottom: 8px;
     border-bottom: 1px solid var(--border-subtle);
   }
 
   .inspector__title {
     margin: 0;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
+  }
+
+  .icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+  }
+
+  .icon-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
   }
 
   .inspector__close {
@@ -440,9 +894,9 @@
 
   .inspector__empty {
     margin: 0;
-    font-size: var(--type-body);
-    color: var(--text-secondary);
-    line-height: 1.55;
+    font-size: var(--type-caption);
+    color: var(--text-muted);
+    line-height: 1.5;
   }
 
   .inspector-form {
@@ -451,35 +905,280 @@
     gap: 12px;
   }
 
-  .auto-bind-note,
-  .field-hint {
-    font-size: var(--type-caption);
-    color: var(--text-muted);
-    line-height: 1.45;
+  .field__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
 
-  .swatch-row {
+  .field-hint {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.4;
+  }
+
+  .field-count {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .field-error {
+    margin: 0;
+    font-size: 11px;
+    color: var(--danger);
+    line-height: 1.4;
+  }
+
+  .mono-input {
+    font-family: var(--font-mono);
+    font-size: var(--type-caption);
+  }
+
+  .input.is-invalid {
+    border-color: var(--danger);
+  }
+
+  .preset-num {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .range-input {
+    width: 100%;
+    accent-color: var(--accent-solid);
+  }
+
+  .link-btn {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--accent);
+    padding: 2px 4px;
+    border-radius: 4px;
+  }
+
+  .link-btn:hover {
+    background: var(--accent-tint);
+  }
+
+  .icon-preview-row {
     display: flex;
     align-items: center;
     gap: 8px;
   }
 
+  .icon-preview-box {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-primary);
+  }
+
+  .icon-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 4px;
+    padding: 6px;
+    border-radius: var(--radius-control);
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .icon-cell {
+    height: 32px;
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    background: transparent;
+    transition:
+      background-color var(--dur-state) var(--ease-snap),
+      color var(--dur-state) var(--ease-snap);
+  }
+
+  .icon-cell:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .icon-cell.is-selected {
+    background: var(--accent-solid);
+    color: var(--accent-on-solid);
+  }
+
+  .icon-cell__auto {
+    font-size: 10px;
+    font-weight: 600;
+  }
+
+  .ordered-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .ordered-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 6px 5px 9px;
+    border-radius: var(--radius-control);
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .ordered-name {
+    font-size: var(--type-caption);
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .ordered-name.is-offline {
+    color: var(--text-muted);
+  }
+
+  .ordered-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .mini-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+  }
+
+  .mini-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .mini-btn--danger:hover:not(:disabled) {
+    background: var(--danger-tint);
+    color: var(--danger);
+  }
+
+  .mini-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+  }
+
+  .add-chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 2px;
+  }
+
+  .add-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 5px;
+    border: 1px dashed var(--border-strong);
+    background: transparent;
+    font-size: 11px;
+    color: var(--text-secondary);
+    max-width: 100%;
+  }
+
+  .add-chip:hover {
+    border-color: var(--accent);
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
+
+  .add-chip span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .swatch-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .swatch-auto {
+    height: 36px;
+    padding: 0 10px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-inset);
+    color: var(--text-secondary);
+    font-size: var(--type-caption);
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition:
+      border-color var(--dur-state) var(--ease-snap),
+      color var(--dur-state) var(--ease-snap),
+      background-color var(--dur-state) var(--ease-snap);
+  }
+
+  .swatch-auto:hover {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .swatch-auto.is-selected {
+    border-color: var(--text-primary);
+    box-shadow: 0 0 0 1px var(--text-primary);
+    color: var(--text-primary);
+  }
+
   .swatch {
-    width: var(--touch-min);
-    height: var(--touch-min);
+    width: 36px;
+    height: 36px;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);
     background: var(--bg-inset);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: border-color var(--dur-snap) var(--ease-snap);
+  }
+
+  .swatch:hover {
+    border-color: var(--border-strong);
   }
 
   .swatch__dot {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .swatch__dot--sm {
+    width: 10px;
+    height: 10px;
+  }
+
+  .swatch__dot--sm.is-neutral {
+    opacity: 0.65;
   }
 
   .swatch.is-selected {
@@ -487,19 +1186,67 @@
     box-shadow: 0 0 0 1px var(--text-primary);
   }
 
-  .size-controls {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
+  .toggle-group {
+    display: flex;
+    flex-direction: column;
     gap: 6px;
   }
 
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    border-radius: var(--radius-control);
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    font-size: var(--type-caption);
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  .preset-sizes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .size-chip {
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 5px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-inset);
+    color: var(--text-secondary);
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+  }
+
+  .size-chip:hover {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .size-chip.is-active {
+    background: var(--accent-solid);
+    border-color: var(--accent-solid);
+    color: var(--accent-on-solid);
+  }
+
+  .size-controls {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+  }
+
   .size-btn {
-    min-height: var(--touch-min);
+    height: 32px;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);
     background: var(--bg-raised);
     color: var(--text-primary);
-    font-size: var(--type-caption);
+    font-size: 11px;
     font-weight: 500;
     display: inline-flex;
     align-items: center;
@@ -512,72 +1259,46 @@
   }
 
   .size-btn:disabled {
-    opacity: 0.4;
+    opacity: 0.35;
     cursor: not-allowed;
-  }
-
-  .cycle-checklist {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .check-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: var(--touch-min);
-    padding: 6px 10px;
-    border-radius: var(--radius-control);
-    background: var(--bg-inset);
-    border: 1px solid var(--border-subtle);
-    font-size: var(--type-caption);
-    cursor: pointer;
-  }
-
-  .check-row input {
-    width: 16px;
-    height: 16px;
-    accent-color: var(--accent-solid);
   }
 
   .coord-details {
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
     background: var(--bg-inset);
-    padding: 8px 10px;
+    padding: 7px 9px;
   }
 
   .coord-details summary {
     cursor: pointer;
-    font-size: var(--type-caption);
+    font-size: 11px;
     font-weight: 500;
     color: var(--text-secondary);
     list-style: none;
-    min-height: 28px;
+  }
+
+  .coord-form {
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
   }
 
   .coord-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
-    margin-top: 8px;
   }
 
-  .form-error {
-    margin: 0;
+  .coord-apply {
+    min-height: 32px;
     font-size: var(--type-caption);
-    color: var(--danger);
-    line-height: 1.45;
   }
 
-  .inspector__actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin-top: var(--sp-1);
+  .remove-btn {
+    width: 100%;
+    margin-top: 2px;
   }
 
   .inspector-backdrop {
@@ -592,7 +1313,7 @@
       right: 0;
       bottom: 0;
       width: 100%;
-      max-height: 78vh;
+      max-height: 76vh;
       z-index: 40;
       border-left: none;
       border-top: 1px solid var(--border-strong);
