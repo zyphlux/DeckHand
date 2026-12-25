@@ -26,6 +26,7 @@ impl Host {
         let path = format!(r"\\.\pipe\{}", deckhand_host::pipe_name(suffix)?);
         let child = Process::new(exe)
             .args(args)
+            .env_remove("DECKHAND_TRAY")
             .env("DECKHAND_TEST_INSTANCE", suffix)
             .env("DECKHAND_TEST_DATA_DIR", dir)
             .spawn()?;

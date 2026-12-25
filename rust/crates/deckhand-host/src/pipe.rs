@@ -1,6 +1,7 @@
-//! Eight workers each own one overlapped pipe. A manual-reset event wakes all
+//! Eight request workers plus eight subscription slots each own one overlapped pipe. A manual-reset event wakes all
 //! pending accepts, reads and writes on shutdown. No idle timers or polling.
-use crate::{owned, wide};
+use crate::{owned, push::Hub, wide};
+use deckhand_core::model::StateEnvelope;
 use deckhand_core::{
     frame,
     model::{Command, Reply},
@@ -19,10 +20,10 @@ use windows_sys::Win32::{
     System::{IO::*, Pipes::*, Threading::*},
 };
 
-const INSTANCES: u32 = 8;
+const INSTANCES: u32 = 16;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-fn event() -> io::Result<OwnedHandle> {
+pub(crate) fn event() -> io::Result<OwnedHandle> {
     unsafe { owned(CreateEventW(null(), 1, 0, null())) }
 }
 
@@ -120,11 +121,95 @@ impl Write for Connection<'_> {
     }
 }
 
+struct Server<D, O> {
+    hub: std::sync::Arc<Hub>,
+    dispatch: D,
+    observe: O,
+}
+
+impl Connection<'_> {
+    // A pending one-byte read detects an idle peer closing. The stream is server-only.
+    fn wait_change(&self, signal: &OwnedHandle) -> bool {
+        let pipe = self.pipe.as_raw_handle();
+        let mut byte = 0u8;
+        let mut op = OVERLAPPED {
+            hEvent: self.done.as_raw_handle(),
+            ..Default::default()
+        };
+        unsafe {
+            if ReadFile(pipe, &mut byte, 1, null_mut(), &mut op) != 0
+                || GetLastError() != ERROR_IO_PENDING
+            {
+                return false;
+            }
+            let handles = [self.stop.as_raw_handle(), op.hEvent, signal.as_raw_handle()];
+            let wait = WaitForMultipleObjects(3, handles.as_ptr(), 0, INFINITE);
+            CancelIoEx(pipe, &op);
+            GetOverlappedResult(pipe, &op, &mut 0, 1) == 0
+                && GetLastError() == ERROR_OPERATION_ABORTED
+                && wait == WAIT_OBJECT_0 + 2
+        }
+    }
+    fn stream(
+        &mut self,
+        c: Command,
+        server: &Server<impl Fn(Command) -> (Reply, bool), impl Fn() -> Option<StateEnvelope>>,
+    ) -> io::Result<()> {
+        let signal = server.hub.subscribe()?;
+        // Reject excess streams without a device read or an entry in the replay cache.
+        let mut reply = if signal.is_none() && c.version == 1 {
+            Reply {
+                id: c.id,
+                success: false,
+                code: "BUSY".into(),
+                message: "订阅连接已满".into(),
+                state: None,
+                metrics: None,
+                value: None,
+            }
+        } else {
+            (server.dispatch)(c).0
+        };
+        loop {
+            self.deadline = Some(Instant::now() + Duration::from_secs(2));
+            if frame::write(&mut *self, &reply).is_err() {
+                break;
+            }
+            let (Some(signal), Some(previous)) = (&signal, &reply.state) else {
+                break;
+            };
+            let mut next = Instant::now() + Duration::from_millis(100);
+            loop {
+                if !self.wait_change(signal) {
+                    return Ok(());
+                }
+                let delay = next.saturating_duration_since(Instant::now());
+                unsafe {
+                    if WaitForSingleObject(
+                        self.stop.as_raw_handle(),
+                        delay.as_nanos().div_ceil(1_000_000) as u32,
+                    ) != WAIT_TIMEOUT
+                    {
+                        return Ok(());
+                    }
+                    ResetEvent(signal.as_raw_handle());
+                }
+                if let Some(snapshot) = server.hub.next(previous, &server.observe) {
+                    reply.state = Some((*snapshot).clone());
+                    break;
+                }
+                next = Instant::now() + Duration::from_millis(100);
+            }
+        }
+        Ok(())
+    }
+}
+
 fn worker(
     path: &[u16],
     sid: &str,
     stop: &OwnedHandle,
-    dispatch: &impl Fn(Command) -> (Reply, bool),
+    server: &Server<impl Fn(Command) -> (Reply, bool), impl Fn() -> Option<StateEnvelope>>,
 ) -> io::Result<()> {
     let done = event()?;
     while unsafe { WaitForSingleObject(stop.as_raw_handle(), 0) } == WAIT_TIMEOUT {
@@ -144,8 +229,12 @@ fn worker(
             return Err(e);
         }
         client.deadline = Some(Instant::now() + TIMEOUT);
-        if let Ok(command) = frame::read(&mut client) {
-            let (reply, stopping) = dispatch(command);
+        if let Ok(command) = frame::read::<Command>(&mut client) {
+            if command.r#type == "state.subscribe" {
+                let _ = client.stream(command, server);
+                continue;
+            }
+            let (reply, stopping) = (server.dispatch)(command);
             let _ = frame::write(&mut client, &reply);
             // Closing (without DisconnectNamedPipe) preserves queued reply bytes.
             drop(client);
@@ -161,15 +250,22 @@ fn worker(
 pub(crate) fn serve(
     name: &str,
     sid: &str,
+    stop: &OwnedHandle,
+    hub: std::sync::Arc<Hub>,
     dispatch: impl Fn(Command) -> (Reply, bool) + Sync,
+    observe: impl Fn() -> Option<StateEnvelope> + Sync,
 ) -> io::Result<()> {
     let path = wide(&format!(r"\\.\pipe\{name}"));
-    let stop = event()?;
+    let server = Server {
+        hub,
+        dispatch,
+        observe,
+    };
     thread::scope(|scope| {
         let mut workers = vec![];
         for _ in 0..INSTANCES {
             let task = thread::Builder::new().spawn_scoped(scope, || {
-                let result = worker(&path, sid, &stop, &dispatch);
+                let result = worker(&path, sid, stop, &server);
                 unsafe {
                     SetEvent(stop.as_raw_handle());
                 }
