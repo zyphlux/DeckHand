@@ -98,9 +98,8 @@
               label={t("studio.displays.sdrBrightnessAria", { name: disp.Name })}
               value={Math.round(disp.Color.SdrPercent ?? 0)}
               color="ochre"
-              onWrite={(v) =>
-                appStore.writeNumeric("display.sdrWhiteLevel.set", disp.Color.DevicePath, v)
-              }
+              command="display.sdrWhiteLevel.set"
+              resourceId={disp.Color.DevicePath}
             />
           </div>
         {/if}
@@ -112,7 +111,8 @@
               label={t("studio.displays.hardwareBrightnessAria", { name: disp.Name })}
               value={displayBrightnessPercent(disp)}
               color="ochre"
-              onWrite={(v) => appStore.writeNumeric("display.brightness.set", disp.Id, v)}
+              command="display.brightness.set"
+              resourceId={disp.Id}
             />
           </div>
         {:else}
