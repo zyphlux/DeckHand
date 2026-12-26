@@ -3,10 +3,9 @@
   import {
     ACCENT_OPTIONS,
     accentCssVar,
-    getPresetCommandMeta,
     kindAccent,
-    shortName,
   } from "$lib/deck/rules";
+  import { resolveTargetChoices } from "$lib/deck/targets";
   import { displayPageName, t } from "$lib/i18n/index.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
@@ -46,49 +45,11 @@
   const currentAccent = $derived(widget.Accent || "auto");
   const otherPages = $derived(pages.filter((p) => p.Id !== currentPageId));
 
-  const targetChoices = $derived.by(() => {
-    const kind = widget.Kind;
-    if (kind === "audio-device") {
-      return devices.Audio.Devices.map((d) => ({ id: d.Id, name: shortName(d.Name) }));
-    }
-    if (kind === "display-brightness" || kind === "display-sdr" || kind === "hdr") {
-      return devices.Displays.map((d) => ({ id: d.Id, name: shortName(d.Name) }));
-    }
-    if (kind === "app-volume") {
-      return (devices.Apps ?? []).map((a) => ({ id: a.Id, name: a.Name }));
-    }
-    if (kind === "action") {
-      return devices.Actions.map((a) => ({ id: a.Id, name: a.Name }));
-    }
-    if (kind === "scene") {
-      return devices.Scenes.map((s) => ({ id: s.Id, name: s.Name }));
-    }
-    if (kind === "bluetooth") {
-      return devices.Bluetooth.map((b) => ({ id: b.Id, name: shortName(b.Name) }));
-    }
-    if (kind === "preset") {
-      const pMeta = getPresetCommandMeta(widget.Command);
-      if (pMeta.targetType === "display") {
-        return devices.Displays.map((d) => ({ id: d.Id, name: shortName(d.Name) }));
-      }
-      if (pMeta.targetType === "app") {
-        return (devices.Apps ?? []).map((a) => ({ id: a.Id, name: a.Name }));
-      }
-    }
-    return [] as Array<{ id: string; name: string }>;
-  });
-
-  const supportsTarget = $derived(
-    widget.Kind === "audio-device" ||
-      widget.Kind === "display-brightness" ||
-      widget.Kind === "display-sdr" ||
-      widget.Kind === "hdr" ||
-      widget.Kind === "app-volume" ||
-      widget.Kind === "action" ||
-      widget.Kind === "scene" ||
-      widget.Kind === "bluetooth" ||
-      (widget.Kind === "preset" && getPresetCommandMeta(widget.Command).targetType !== "none")
+  const targetResolution = $derived(
+    resolveTargetChoices(widget.Kind, devices, widget.Command)
   );
+  const targetChoices = $derived(targetResolution.candidates);
+  const supportsTarget = $derived(targetResolution.supportsTarget);
 
   // Clamp coordinates so the menu never clips outside the viewport.
   const posStyle = $derived.by(() => {

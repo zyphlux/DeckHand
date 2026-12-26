@@ -1,8 +1,13 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { getContext, type Snippet } from "svelte";
   import type { DeckProfile, DeckWidget } from "$lib/api/types";
+  import {
+    DECK_GRID_CONTEXT_KEY,
+    type DeckGridContext,
+  } from "$lib/deck/grid-context";
   import { accentOf, getKindLabel, type StackedPlacement } from "$lib/deck/rules";
   import { isSystemWidgetTitle, t } from "$lib/i18n/index.svelte";
+  import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
     widget: DeckWidget;
@@ -115,6 +120,20 @@
     onAction?.();
   }
 
+  const gridCtx = getContext<DeckGridContext | undefined>(DECK_GRID_CONTEXT_KEY);
+  const isHighlighted = $derived(
+    Boolean(!editing && gridCtx && gridCtx.highlightedWidgetId() === widget.Id)
+  );
+  const showStackedArrows = $derived(
+    Boolean(editing && selected && stackedPlacement && gridCtx?.hasStackedReorder())
+  );
+  const canMoveUp = $derived(
+    showStackedArrows && gridCtx ? gridCtx.canMoveUp(widget.Id) : false
+  );
+  const canMoveDown = $derived(
+    showStackedArrows && gridCtx ? gridCtx.canMoveDown(widget.Id) : false
+  );
+
   const accent = $derived(accentOf(widget, profile));
   const col = $derived(stackedPlacement ? stackedPlacement.x : widget.X);
   const row = $derived(stackedPlacement ? stackedPlacement.y : widget.Y);
@@ -145,6 +164,15 @@
   }
 
   function handleEditKeyDown(e: KeyboardEvent): void {
+    if (showStackedArrows && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault();
+      e.stopPropagation();
+      const delta: -1 | 1 = e.key === "ArrowUp" ? -1 : 1;
+      if ((delta === -1 && canMoveUp) || (delta === 1 && canMoveDown)) {
+        gridCtx?.onMoveStacked(widget.Id, delta);
+      }
+      return;
+    }
     if (e.key === "Enter") {
       e.preventDefault();
       onSelect?.(widget.Id, true);
@@ -153,6 +181,15 @@
       e.preventDefault();
       onSelect?.(widget.Id, true);
     }
+  }
+
+  function handleStackMoveClick(delta: -1 | 1, e: MouseEvent): void {
+    e.stopPropagation();
+    gridCtx?.onMoveStacked(widget.Id, delta);
+  }
+
+  function stopStackPointer(e: Event): void {
+    e.stopPropagation();
   }
 
   const effectiveEditName = $derived(
@@ -217,6 +254,33 @@
       >
         <span class="ctrl__resize-handle"></span>
       </div>
+    {:else if showStackedArrows}
+      <div class="ctrl__stack-controls" role="group" aria-label={effectiveEditName}>
+        <button
+          type="button"
+          class="ctrl__stack-btn"
+          title={t("common.moveUp")}
+          aria-label={t("addFlow.moveTileUp", { name: effectiveEditName })}
+          disabled={!canMoveUp}
+          onpointerdown={stopStackPointer}
+          ondblclick={stopStackPointer}
+          onclick={(e) => handleStackMoveClick(-1, e)}
+        >
+          <Icon name="arrow-up" size="sm" />
+        </button>
+        <button
+          type="button"
+          class="ctrl__stack-btn"
+          title={t("common.moveDown")}
+          aria-label={t("addFlow.moveTileDown", { name: effectiveEditName })}
+          disabled={!canMoveDown}
+          onpointerdown={stopStackPointer}
+          ondblclick={stopStackPointer}
+          onclick={(e) => handleStackMoveClick(1, e)}
+        >
+          <Icon name="arrow-down" size="sm" />
+        </button>
+      </div>
     {/if}
   </div>
 {:else if interactive}
@@ -230,6 +294,7 @@
         "is-muted": muted,
         "is-busy": busy,
         "is-disabled": disabled,
+        "is-highlighted": isHighlighted,
       },
     ]}
     style={gridStyle}
@@ -259,6 +324,7 @@
         "is-active": active,
         "is-muted": muted,
         "is-disabled": disabled,
+        "is-highlighted": isHighlighted,
       },
     ]}
     style={gridStyle}
@@ -439,5 +505,82 @@
 
   .ctrl.is-editing.is-selected .ctrl__resize-handle {
     opacity: 1;
+  }
+
+  .ctrl__stack-controls {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px;
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+    border: 1px solid var(--accent);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+    z-index: 4;
+  }
+
+  .ctrl__stack-btn {
+    min-width: 36px;
+    height: var(--touch-min);
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-primary);
+    background: transparent;
+    transition:
+      background-color var(--dur-snap) var(--ease-snap),
+      color var(--dur-snap) var(--ease-snap);
+  }
+
+  .ctrl__stack-btn:hover:not(:disabled) {
+    background: var(--accent-solid);
+    color: var(--accent-on-solid);
+  }
+
+  .ctrl__stack-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+  }
+
+  @container (max-width: 112px) {
+    .ctrl__stack-controls {
+      left: 2px;
+      right: 2px;
+      justify-content: space-between;
+      gap: 2px;
+      padding: 2px;
+    }
+
+    .ctrl__stack-btn {
+      flex: 1 1 0%;
+      min-width: 0;
+    }
+  }
+
+  .ctrl.is-highlighted {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-tint);
+    z-index: 3;
+    animation: pinHighlight 1.6s var(--ease-panel) 1;
+  }
+
+  @keyframes pinHighlight {
+    0% {
+      box-shadow: 0 0 0 2px var(--accent), 0 0 0 10px var(--accent-tint);
+    }
+    100% {
+      box-shadow: 0 0 0 2px var(--accent), 0 0 0 4px var(--accent-tint);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ctrl.is-highlighted {
+      animation: none;
+    }
   }
 </style>

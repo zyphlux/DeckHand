@@ -4,6 +4,7 @@
   import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import { createInlineConfirm } from "$lib/ui/confirm.svelte";
+  import PinButton from "$lib/components/PinButton.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -195,15 +196,7 @@
               >
                 <Icon name="edit" size="sm" />
               </button>
-              <button
-                type="button"
-                class="btn btn--ghost btn--icon"
-                title={t("common.pinToDeck")}
-                aria-label={t("common.pinNamedToDeck", { name: sc.Name })}
-                onclick={() => void appStore.pinToDeck("scene", sc.Id, sc.Name)}
-              >
-                <Icon name="pin" size="sm" />
-              </button>
+              <PinButton iconOnly kind="scene" target={sc.Id} displayTitle={sc.Name} />
               <button
                 type="button"
                 class={[

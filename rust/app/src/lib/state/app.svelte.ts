@@ -11,14 +11,8 @@ import type {
   UiSettingsView,
   UiThemeSetting,
 } from "$lib/api/types";
-import {
-  columnsOf,
-  defaultSizeForKind,
-  findSpace,
-  getKindLabel,
-  newUuid,
-  updateWidget,
-} from "$lib/deck/rules";
+import { getKindLabel } from "$lib/deck/rules";
+import { pinControlToPage } from "$lib/deck/pin";
 import { DeckSession } from "$lib/deck/session.svelte";
 import {
   detectSystemLocale,
@@ -41,6 +35,7 @@ export interface ToastOptions {
   isError?: boolean;
   durationMs?: number;
   action?: ToastAction | null;
+  actions?: ToastAction[];
 }
 
 export const MAIN_VIEWS: readonly MainView[] = [
@@ -110,6 +105,7 @@ class AppStore {
   activeSection = $state<string | null>(null);
   navigationSeq = $state<number>(0);
   pendingEditTarget = $state<string | null>(null);
+  highlightedWidgetId = $state<string | null>(null);
   metrics = $state<MetricsSnapshot | null>(null);
   private metricsErrorRaw = $state<string | null>(null);
   loading = $state<boolean>(true);
@@ -117,7 +113,7 @@ class AppStore {
   toastMessage = $state<string>("");
   toastError = $state<boolean>(false);
   toastVisible = $state<boolean>(false);
-  toastAction = $state<ToastAction | null>(null);
+  toastActions = $state<ToastAction[]>([]);
 
   readonly deckSession: DeckSession;
 
@@ -126,6 +122,7 @@ class AppStore {
   private unsubscribeUiSettings: Promise<() => void> | null = null;
   private unsubscribeNavigate: Promise<() => void> | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private highlightTimer: ReturnType<typeof setTimeout> | null = null;
   private samplingMetrics = false;
   private urlThemeOverride: ThemeMode | null = null;
   private urlLangOverride: UiLocale | null = null;
@@ -279,6 +276,20 @@ class AppStore {
     }
   }
 
+  /** Navigate to Control, switch to `pageId`, and briefly highlight `widgetId`. */
+  focusPinnedWidget(pageId: string, widgetId: string): void {
+    this.setActivePage(pageId);
+    this.highlightedWidgetId = widgetId;
+    if (this.highlightTimer !== null) {
+      clearTimeout(this.highlightTimer);
+    }
+    this.highlightTimer = setTimeout(() => {
+      this.highlightedWidgetId = null;
+      this.highlightTimer = null;
+    }, 2400);
+    this.navigate("control", null);
+  }
+
   private applyThemeDom(mode: ThemeMode): void {
     this.theme = mode;
     if (typeof document !== "undefined") {
@@ -371,14 +382,19 @@ class AppStore {
   showToast(message: string, optionsOrError: boolean | ToastOptions = false): void {
     const opts: ToastOptions =
       typeof optionsOrError === "boolean" ? { isError: optionsOrError } : optionsOrError;
+    const actions: ToastAction[] = opts.actions
+      ? [...opts.actions]
+      : opts.action
+        ? [opts.action]
+        : [];
     this.toastMessage = message;
     this.toastError = Boolean(opts.isError);
-    this.toastAction = opts.action ?? null;
+    this.toastActions = actions;
     this.toastVisible = true;
     if (this.toastTimer !== null) {
       clearTimeout(this.toastTimer);
     }
-    const duration = opts.durationMs ?? (opts.action ? 6000 : 2400);
+    const duration = opts.durationMs ?? (actions.length > 0 ? 6000 : 2400);
     this.toastTimer = setTimeout(() => {
       this.dismissToast();
     }, duration);
@@ -390,7 +406,7 @@ class AppStore {
       this.toastTimer = null;
     }
     this.toastVisible = false;
-    this.toastAction = null;
+    this.toastActions = [];
   }
 
   async bootstrap(): Promise<void> {
@@ -485,69 +501,80 @@ class AppStore {
     }
   }
 
-  /** Pin a control onto the currently visible deck page (or home page). */
-  async pinToDeck(kind: string, target: string | null, displayTitle: string): Promise<void> {
+  /** Pin a control onto a specific deck page in one undoable session apply. */
+  async pinToPage(
+    pageId: string,
+    kind: string,
+    target: string | null,
+    options?: { displayTitle?: string; items?: readonly string[] | null }
+  ): Promise<boolean> {
     if (!this.deck) {
       await this.loadDeck();
     }
-    const profile = this.deck;
-    if (!profile) {
+    if (!this.deck) {
       this.showToast(t("deck.notLoaded"), true);
-      return;
+      return false;
     }
 
     let pinnedPageName = "";
+    let createdWidgetId = "";
     const res = this.deckSession.apply(t("deck.opPin"), (base) => {
-      const page =
-        base.Pages.find((p) => p.Id === this.activePageId) ??
-        base.Pages.find((p) => p.Id === base.HomePageId) ??
-        base.Pages[0];
-      if (!page) {
-        throw new Error(t("validation.missingPage"));
+      const pinned = pinControlToPage(base, pageId, kind, target, options?.items);
+      if (pinned.error || !pinned.profile || !pinned.widgetId) {
+        throw new Error(pinned.error ?? t("deck.pinFailed"));
       }
-      const cols = columnsOf(base, page);
-      const { width, height } = defaultSizeForKind(kind, cols);
-      const spot = findSpace(page, cols, width, height);
-      if (!spot) {
-        throw new Error(t("deck.noSpacePin"));
-      }
-
-      const widget: DeckWidget = {
-        Id: newUuid(),
-        Kind: kind,
-        Title: "",
-        X: spot.X,
-        Y: spot.Y,
-        Width: width,
-        Height: height,
-        Target: target,
-        Text: kind === "note" ? "" : null,
-        Accent: "auto",
-      };
-
-      const result = updateWidget(base, page.Id, widget);
-      if (result.error || !result.profile) {
-        throw new Error(result.error ?? t("deck.pinFailed"));
-      }
-      pinnedPageName = page.Name;
-      return result.profile;
+      pinnedPageName = pinned.pageName ?? "";
+      createdWidgetId = pinned.widgetId;
+      return pinned.profile;
     });
 
     if (!res.ok) {
       this.showToast(res.error || t("deck.pinFailed"), true);
-      return;
+      return false;
     }
 
+    const undoId = this.deckSession.latestUndoId;
+    const label = options?.displayTitle?.trim() || getKindLabel(kind);
     this.showToast(
       t("deck.pinned", {
-        title: displayTitle.trim() || getKindLabel(kind),
+        title: label,
         page: displayPageName(pinnedPageName),
-      })
+      }),
+      {
+        durationMs: 6000,
+        actions: [
+          {
+            label: t("addFlow.viewOnPanel"),
+            onClick: () => {
+              if (createdWidgetId) {
+                this.focusPinnedWidget(pageId, createdWidgetId);
+              }
+            },
+          },
+          {
+            label: t("common.undo"),
+            onClick: () => {
+              if (undoId === null) return;
+              const undone = this.deckSession.undoIfLatest(undoId);
+              if (!undone.ok) {
+                if (undone.error) this.showToast(undone.error, true);
+                return;
+              }
+              this.showToast(t("deck.undone"));
+            },
+          },
+        ],
+      }
     );
+    return true;
   }
 
   async destroy(): Promise<void> {
     this.initialized = false;
+    if (this.highlightTimer !== null) {
+      clearTimeout(this.highlightTimer);
+      this.highlightTimer = null;
+    }
     const pendingState = this.unsubscribeState;
     const pendingSettings = this.unsubscribeUiSettings;
     const pendingNav = this.unsubscribeNavigate;
