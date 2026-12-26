@@ -133,7 +133,8 @@
           value={Math.round(audio.Volume * 100)}
           color="accent"
           muted={audio.Muted}
-          onWrite={(v) => appStore.writeNumeric("audio.volume.set", null, v)}
+          command="audio.volume.set"
+          resourceId={null}
         />
       </div>
 
@@ -235,7 +236,8 @@
             value={Math.round(input.Volume * 100)}
             color="sage"
             muted={input.Muted}
-            onWrite={(v) => appStore.writeNumeric("audio.input.volume.set", null, v)}
+            command="audio.input.volume.set"
+            resourceId={null}
           />
         </div>
 

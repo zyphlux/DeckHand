@@ -5,7 +5,15 @@
    * BrightnessControl.cs, shows unconfirmed styling until the host replies,
    * and displays Chinese error text if a write fails.
    */
+  import { untrack } from "svelte";
   import { hostError, t } from "$lib/i18n/index.svelte";
+  import {
+    clampPercent,
+    createIdleSnapshot,
+    type CoalescedWriteSnapshot,
+    type CoalescedWriter,
+  } from "$lib/ui/coalesced-write";
+  import { createNumericWriter } from "$lib/ui/numeric-write-registry";
 
   export type FaderColor = "accent" | "ochre" | "sage" | "violet";
 
@@ -16,7 +24,8 @@
     muted?: boolean;
     compact?: boolean;
     disabled?: boolean;
-    onWrite: (nextValue: number) => Promise<number | void>;
+    command: string;
+    resourceId?: string | null;
   }
 
   let {
@@ -26,97 +35,48 @@
     muted = false,
     compact = false,
     disabled = false,
-    onWrite,
+    command,
+    resourceId = null,
   }: Props = $props();
 
-  const COALESCE_MS = 220;
-
-  let confirmed = $state(0);
-  let displayValue = $state(0);
-  let pending = $state(false);
-  let executing = $state(false);
-  let dragging = $state(false);
-  let errorText = $state("");
-
-  let revision = 0;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let destroyed = false;
+  let writer: CoalescedWriter | null = null;
+  let view = $state<CoalescedWriteSnapshot>(createIdleSnapshot(0));
   let trackEl: HTMLDivElement | undefined = $state();
 
-  const clampedProp = $derived(Math.max(0, Math.min(100, Math.round(value))));
-  const unconfirmed = $derived(pending || executing);
-
-  $effect(() => {
-    const incoming = clampedProp;
-    if (!pending && !executing && !dragging) {
-      confirmed = incoming;
-      displayValue = incoming;
-    }
+  const clampedProp = $derived(clampPercent(value));
+  const displayValue = $derived(view.displayValue);
+  const unconfirmed = $derived(view.unconfirmed);
+  const errorText = $derived.by(() => {
+    if (!view.hasError) return "";
+    const err = view.error;
+    const detail = err instanceof Error && err.message ? hostError(null, err.message) : "";
+    return detail
+      ? t("controls.slider.faderUnwrittenWithDetail", { detail, value: view.confirmed })
+      : t("controls.slider.faderUnwritten", { value: view.confirmed });
   });
 
   $effect(() => {
-    destroyed = false;
+    const instance = createNumericWriter({
+      command,
+      resourceId,
+      initialValue: untrack(() => clampedProp),
+      onChange: (next) => {
+        view = next;
+      },
+    });
+    writer = instance;
+    view = instance.snapshot;
     return () => {
-      destroyed = true;
-      pending = false;
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
+      if (writer === instance) {
+        writer = null;
       }
+      instance.destroy();
     };
   });
 
-  function startTimer(): void {
-    if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      void flush();
-    }, COALESCE_MS);
-  }
-
-  function scheduleWrite(nextRaw: number): void {
-    const next = Math.max(0, Math.min(100, Math.round(nextRaw)));
-    if (next === displayValue && !errorText) return;
-    revision += 1;
-    displayValue = next;
-    pending = true;
-    errorText = "";
-    startTimer();
-  }
-
-  async function flush(): Promise<void> {
-    if (executing || !pending || destroyed) return;
-    executing = true;
-    pending = false;
-    const version = revision;
-    const targetValue = displayValue;
-
-    try {
-      const replyVal = await onWrite(targetValue);
-      const nextConfirmed =
-        typeof replyVal === "number" && Number.isFinite(replyVal)
-          ? Math.max(0, Math.min(100, Math.round(replyVal)))
-          : targetValue;
-      confirmed = nextConfirmed;
-      if (!destroyed && revision === version) {
-        displayValue = nextConfirmed;
-        errorText = "";
-      }
-    } catch (err) {
-      if (!destroyed && revision === version) {
-        const detail = err instanceof Error && err.message ? hostError(null, err.message) : "";
-        errorText = detail
-          ? t("controls.slider.faderUnwrittenWithDetail", { detail, value: confirmed })
-          : t("controls.slider.faderUnwritten", { value: confirmed });
-        displayValue = confirmed;
-      }
-    } finally {
-      executing = false;
-      if (pending && !destroyed) {
-        startTimer();
-      }
-    }
-  }
+  $effect(() => {
+    writer?.syncExternal(clampedProp);
+  });
 
   function valueFromPointer(clientX: number): number {
     if (!trackEl) return displayValue;
@@ -127,30 +87,34 @@
   }
 
   function handlePointerDown(e: PointerEvent): void {
-    if (disabled || e.button !== 0) return;
+    if (disabled || e.button !== 0 || !writer) return;
     e.stopPropagation();
-    dragging = true;
+    writer.beginDrag();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     (e.currentTarget as HTMLElement).focus();
-    scheduleWrite(valueFromPointer(e.clientX));
+    writer.schedule(valueFromPointer(e.clientX));
   }
 
   function handlePointerMove(e: PointerEvent): void {
-    if (!dragging || disabled) return;
-    scheduleWrite(valueFromPointer(e.clientX));
+    if (!view.dragging || disabled || !writer) return;
+    writer.schedule(valueFromPointer(e.clientX));
   }
 
   function handlePointerUp(e: PointerEvent): void {
-    if (!dragging) return;
-    dragging = false;
+    if (!view.dragging) return;
     const target = e.currentTarget as HTMLElement;
     if (target.hasPointerCapture(e.pointerId)) {
       target.releasePointerCapture(e.pointerId);
     }
+    writer?.endDrag();
+  }
+
+  function handleBlur(): void {
+    writer?.flush();
   }
 
   function handleKeyDown(e: KeyboardEvent): void {
-    if (disabled) return;
+    if (disabled || !writer) return;
     let delta: number | null = null;
     let absolute: number | null = null;
 
@@ -182,7 +146,7 @@
     e.preventDefault();
     e.stopPropagation();
     const next = absolute !== null ? absolute : displayValue + (delta ?? 0);
-    scheduleWrite(next);
+    writer.schedule(next);
   }
 </script>
 
@@ -217,6 +181,7 @@
       onpointermove={handlePointerMove}
       onpointerup={handlePointerUp}
       onpointercancel={handlePointerUp}
+      onblur={handleBlur}
       onkeydown={handleKeyDown}
     >
       <div class="fader__fill"></div>
