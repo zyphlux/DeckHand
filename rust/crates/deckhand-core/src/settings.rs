@@ -17,17 +17,28 @@ pub(crate) fn load<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option
     }
 }
 pub(crate) fn save(path: &Path, data: Vec<u8>) -> Result<()> {
+    publish(path, data, true)
+}
+
+/// A hard link publishes the complete temporary file atomically without replacing a winner.
+pub(crate) fn publish(path: &Path, data: Vec<u8>, replace: bool) -> Result<()> {
     let dir = path.parent().ok_or(Error::Invalid("无效配置路径"))?;
     fs::create_dir_all(dir)?;
     let tmp = dir.join(format!("{}.tmp", Uuid::new_v4().simple()));
     let mut file = fs::File::create_new(&tmp)?;
     let result = file.write_all(&data);
     drop(file);
-    if let Err(e) = result.and_then(|_| fs::rename(&tmp, path)) {
+    let result = result.and_then(|_| {
+        if replace {
+            fs::rename(&tmp, path)
+        } else {
+            fs::hard_link(&tmp, path)
+        }
+    });
+    if !replace || result.is_err() {
         let _ = fs::remove_file(tmp);
-        return Err(e.into());
     }
-    Ok(())
+    result.map_err(Into::into)
 }
 
 /// Copy only top-level JSON into a new DeckHand directory. Migration is best effort.

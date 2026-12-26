@@ -97,7 +97,12 @@ fn compact(state: Option<&DeviceState>) -> DeckProfile {
     }
     if let Some(s) = state {
         // Reserve the final row for toggles after four fixed controls.
-        for d in s.displays.iter().take(24 - 4 - 1) {
+        for d in s
+            .displays
+            .iter()
+            .filter(|d| d.brightness_supported)
+            .take(24 - 4 - 1)
+        {
             add(&mut home, "display-brightness", Some(&d.id))
         }
     }
@@ -282,6 +287,21 @@ impl DeckStore {
                 self.load_error = Some(e);
                 create_default()
             }
+        }
+    }
+    /// Device discovery can race another window or process creating deck.json.
+    pub fn initialize(&mut self, profile: DeckProfile) -> Result<DeckProfile> {
+        if self.has_saved_file || self.load_error.is_some() {
+            return Ok(self.load());
+        }
+        validate(&profile)?;
+        match settings::publish(&self.path, serde_json::to_vec_pretty(&profile)?, false) {
+            Ok(()) => {
+                self.has_saved_file = true;
+                Ok(profile)
+            }
+            Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(self.load()),
+            Err(e) => Err(e),
         }
     }
     pub fn save(&mut self, p: &DeckProfile) -> Result<()> {

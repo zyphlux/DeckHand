@@ -2,7 +2,7 @@
 use crate::{
     Error::{self, Invalid},
     Result,
-    command::{DeviceAdapter, mute, needs_target, numeric},
+    command::{DeviceAdapter, Subsystem, mute, needs_target, numeric},
     fits,
     model::*,
     named, settings, valid_id,
@@ -187,38 +187,55 @@ impl<A: DeviceAdapter> WorkflowAdapter<A> {
         )?;
         (self.launch)(action)
     }
-    fn run(&mut self, id: &str) -> Result<Option<f64>> {
-        let scene = single(
-            self.profile.scenes.iter().filter(|s| s.id == id),
-            "场景不存在",
-        )?
-        .clone();
-        let start = Instant::now();
-        for (i, step) in scene.steps.iter().enumerate() {
-            let result = if start.elapsed() > Duration::from_secs(12) {
-                Err(Invalid("场景超过执行时间预算"))
-            } else if step.r#type == "action.run" {
-                self.action(step.resource_id.as_deref().unwrap_or_default())
-            } else {
-                self.inner
-                    .execute(&Command {
-                        resource_id: step.resource_id.clone(),
-                        value: step.value,
-                        ..Command::new(&step.r#type)
-                    })
-                    .map(|_| ())
-            };
-            result.map_err(|e| Error::Scene {
-                completed: i,
-                total: scene.steps.len(),
-                step: i + 1,
-                source: Box::new(e),
-            })?;
-        }
-        Ok(Some(scene.steps.len() as f64))
+}
+
+pub(crate) fn run_scene(
+    scene: &SavedScene,
+    mut execute: impl FnMut(&Command) -> Result<Option<f64>>,
+) -> Result<Option<f64>> {
+    let start = Instant::now();
+    for (i, step) in scene.steps.iter().enumerate() {
+        let result = if start.elapsed() > Duration::from_secs(12) {
+            Err(Invalid("场景超过执行时间预算"))
+        } else {
+            execute(&Command {
+                resource_id: step.resource_id.clone(),
+                value: step.value,
+                ..Command::new(&step.r#type)
+            })
+            .map(|_| ())
+        };
+        result.map_err(|e| Error::Scene {
+            completed: i,
+            total: scene.steps.len(),
+            step: i + 1,
+            source: Box::new(e),
+        })?;
     }
+    Ok(Some(scene.steps.len() as f64))
 }
 impl<A: DeviceAdapter> DeviceAdapter for WorkflowAdapter<A> {
+    fn split(&mut self, part: Subsystem) -> Option<Box<dyn DeviceAdapter>> {
+        self.inner.split(part)
+    }
+    fn scene(&self, id: &str) -> Result<Option<SavedScene>> {
+        single(
+            self.profile.scenes.iter().filter(|s| s.id == id),
+            "场景不存在",
+        )
+        .map(|s| Some(s.clone()))
+    }
+    fn read_part(&mut self, part: Subsystem) -> Result<DeviceState> {
+        if part == Subsystem::Workflow {
+            return Ok(DeviceState {
+                actions: self.profile.actions.clone(),
+                scenes: self.profile.scenes.clone(),
+                workflow_error: self.load_error.clone(),
+                ..Default::default()
+            });
+        }
+        self.inner.read_part(part)
+    }
     fn read(&mut self) -> Result<DeviceState> {
         Ok(DeviceState {
             actions: self.profile.actions.clone(),
@@ -250,7 +267,10 @@ impl<A: DeviceAdapter> DeviceAdapter for WorkflowAdapter<A> {
                 self.action(id)?;
                 Ok(None)
             }
-            "scene.run" => self.run(id),
+            "scene.run" => {
+                let scene = self.scene(id)?.ok_or(Invalid("场景不存在"))?;
+                run_scene(&scene, |step| self.execute(step))
+            }
             "action.save" | "action.delete" => {
                 let mut next = self.profile.clone();
                 if c.r#type == "action.save" {

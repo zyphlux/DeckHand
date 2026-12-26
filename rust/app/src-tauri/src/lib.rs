@@ -58,8 +58,13 @@ async fn deck_load(deck: State<'_, Deck>) -> Result<DeckProfile, String> {
 }
 
 async fn load_profile(deck: &Deck) -> Result<DeckProfile, String> {
-    let (profile, saved) =
-        with_deck(deck, |store| Ok((store.load(), store.has_saved_file()))).await?;
+    let (profile, saved) = with_deck(deck, |store| {
+        Ok((
+            store.load(),
+            store.has_saved_file() || store.load_error().is_some(),
+        ))
+    })
+    .await?;
     if !saved
         && let Ok(Reply {
             success: true,
@@ -67,7 +72,11 @@ async fn load_profile(deck: &Deck) -> Result<DeckProfile, String> {
             ..
         }) = host_call(Command::new("state.get")).await
     {
-        return Ok(deckhand_core::deck::create_from_devices(&state.devices));
+        let generated = deckhand_core::deck::create_from_devices(&state.devices);
+        return with_deck(deck, move |store| {
+            store.initialize(generated).map_err(|e| e.to_string())
+        })
+        .await;
     }
     Ok(profile)
 }

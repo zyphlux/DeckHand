@@ -1,4 +1,4 @@
-//! Device calls are serialized by CommandService, but may arrive on different threads.
+//! Each device subsystem owns its workers and may be called from different threads.
 use crate::{
     audio::{self, Flow},
     bluetooth::{self, BluetoothAudio},
@@ -7,7 +7,11 @@ use crate::{
     metrics::PerformanceSampler,
     power,
 };
-use deckhand_core::{Error, Result, command::DeviceAdapter, model::*};
+use deckhand_core::{
+    Error, Result,
+    command::{DeviceAdapter, Subsystem},
+    model::*,
+};
 use std::{
     sync::{Arc, Mutex, mpsc},
     thread,
@@ -107,61 +111,41 @@ impl DeviceAdapter for WindowsAdapter {
     fn sample(&mut self) -> Option<Result<MetricsSnapshot>> {
         Some(Ok(self.performance.sample()))
     }
+    fn split(&mut self, part: Subsystem) -> Option<Box<dyn DeviceAdapter>> {
+        let mut handle = Self::new(None);
+        handle.changed = self.changed.clone();
+        match part {
+            Subsystem::Audio => handle.comms = self.comms.take(),
+            Subsystem::Bluetooth => {
+                handle.playback = self.playback.take();
+                handle.status = self.status.clone();
+            }
+            Subsystem::System => {
+                handle.awake = self.awake.take();
+                handle.power_watch = self.power_watch.take();
+                handle.media = self.media.take();
+            }
+            Subsystem::Display => (),
+            Subsystem::Workflow => return None,
+        }
+        Some(Box::new(handle))
+    }
     fn read(&mut self) -> Result<DeviceState> {
-        let audio = audio::read(Flow::Output);
-        let displays = display::read().unwrap_or_else(|e| {
-            vec![DisplayItem {
-                id: "unavailable".into(),
-                name: "显示器读取失败".into(),
-                left: 0,
-                top: 0,
-                width: 0,
-                height: 0,
-                hdr_supported: false,
-                brightness_supported: false,
-                minimum: 0,
-                current: 0,
-                maximum: 0,
-                error: Some(e.to_string()),
-                color: ColorState::default(),
-            }]
-        });
-        let (bluetooth, bluetooth_error) = match bluetooth::read() {
-            Ok(items) => (items, None),
-            Err(e) => (vec![], Some(e.to_string())),
-        };
-        let input = audio::read(Flow::Input);
-        let connected_bluetooth_id = match &self.playback {
-            Some(p) => p.call(|a| a.connected_device_id())?,
-            None => None,
-        };
-        let comms_sync = self
-            .comms
-            .as_ref()
-            .map(|c| c.snapshot(&audio, Some(&input)));
-        if self.power_watch.is_none() {
-            self.power_watch = power::Watch::new(self.changed.clone());
+        let mut state = DeviceState::default();
+        for part in [
+            Subsystem::Audio,
+            Subsystem::Display,
+            Subsystem::Bluetooth,
+            Subsystem::System,
+        ] {
+            self.read_into(part, &mut state)?;
         }
-        if self.media.is_none() {
-            self.media = media::Worker::start(self.changed.clone());
-        }
-        Ok(DeviceState {
-            apps: audio::sessions::read().unwrap_or_default(),
-            media: self.media.as_ref().and_then(media::Worker::read),
-            power: power::read(),
-            keep_awake: self.awake.is_some(),
-            audio,
-            displays,
-            bluetooth,
-            bluetooth_error,
-            bluetooth_status: self.status.lock().map_err(device)?.to_string(),
-            input: Some(input),
-            connected_bluetooth_id,
-            comms_sync,
-            actions: vec![],
-            scenes: vec![],
-            workflow_error: None,
-        })
+        Ok(state)
+    }
+    fn read_part(&mut self, part: Subsystem) -> Result<DeviceState> {
+        let mut state = DeviceState::default();
+        self.read_into(part, &mut state)?;
+        Ok(state)
     }
     fn launch(&mut self, target: &str) -> Result<()> {
         if !deckhand_core::command::runnable(target) {
@@ -279,5 +263,68 @@ impl DeviceAdapter for WindowsAdapter {
             _ => return Err(Error::Invalid("不支持的动作")),
         }
         Ok(None)
+    }
+}
+
+impl WindowsAdapter {
+    fn read_into(&mut self, part: Subsystem, state: &mut DeviceState) -> Result<()> {
+        match part {
+            Subsystem::Workflow => (),
+            Subsystem::Audio => {
+                let audio = audio::read(Flow::Output);
+                let input = audio::read(Flow::Input);
+                state.comms_sync = self
+                    .comms
+                    .as_ref()
+                    .map(|c| c.snapshot(&audio, Some(&input)));
+                state.audio = audio;
+                state.input = Some(input);
+                state.apps = audio::sessions::read().unwrap_or_default();
+            }
+            Subsystem::Display => {
+                state.displays = display::read().unwrap_or_else(|e| {
+                    vec![DisplayItem {
+                        id: "unavailable".into(),
+                        name: "显示器读取失败".into(),
+                        left: 0,
+                        top: 0,
+                        width: 0,
+                        height: 0,
+                        hdr_supported: false,
+                        brightness_supported: false,
+                        minimum: 0,
+                        current: 0,
+                        maximum: 0,
+                        error: Some(e.to_string()),
+                        color: ColorState::default(),
+                    }]
+                });
+            }
+            Subsystem::Bluetooth => {
+                (state.bluetooth, state.bluetooth_error) = match bluetooth::read() {
+                    Ok(items) => (items, None),
+                    Err(e) => (vec![], Some(e.to_string())),
+                };
+                state.connected_bluetooth_id = match &self.playback {
+                    Some(p) => p.call(|a| a.connected_device_id())?,
+                    None => None,
+                };
+
+                state.bluetooth_status = self.status.lock().map_err(device)?.to_string();
+            }
+            Subsystem::System => {
+                if self.power_watch.is_none() {
+                    self.power_watch = power::Watch::new(self.changed.clone());
+                }
+                if self.media.is_none() {
+                    self.media = media::Worker::start(self.changed.clone());
+                }
+
+                state.media = self.media.as_ref().and_then(media::Worker::read);
+                state.power = power::read();
+                state.keep_awake = self.awake.is_some();
+            }
+        }
+        Ok(())
     }
 }

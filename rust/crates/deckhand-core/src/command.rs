@@ -1,14 +1,90 @@
-//! Serialized, idempotent v1 dispatch and shared state observation.
+//! Subsystem-gated, idempotent v1 dispatch and shared state observation.
 use crate::{Result, model::*, named, valid_id};
 use std::{
-    collections::VecDeque,
-    sync::{Condvar, Mutex},
+    collections::{HashMap, VecDeque},
+    sync::{Condvar, Mutex, mpsc},
     time::Duration,
 };
 use uuid::Uuid;
 
-/// The service grants exclusive access for each execute/read pair.
+/// Workflow is always acquired first so the saved steps cannot change during admission.
+/// Reserve slow devices before audio, irrespective of the order of steps in the scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Subsystem {
+    Workflow,
+    Display,
+    Bluetooth,
+    System,
+    Audio,
+}
+
+use Subsystem::*;
+const ORDER: [Subsystem; 5] = [Workflow, Display, Bluetooth, System, Audio];
+impl Subsystem {
+    pub(crate) fn for_command(kind: &str) -> Self {
+        match kind {
+            "audio.volume.set"
+            | "audio.input.volume.set"
+            | "audio.mute.set"
+            | "audio.input.mute.set"
+            | "audio.app.volume.set"
+            | "audio.app.mute.set"
+            | "audio.input.set"
+            | "audio.output.set"
+            | "audio.commsync.set" => Audio,
+            "display.brightness.set" | "display.sdrWhiteLevel.set" | "display.hdr.set" => Display,
+            "bluetooth.connect" | "bluetooth.disconnect" => Bluetooth,
+            "power.mode.set" | "system.awake.set" | "system.lock" | "system.display.off"
+            | "launch.run" | "media.playpause" | "media.next" | "media.previous" => System,
+            "scene.save" | "scene.delete" | "scene.run" | "action.save" | "action.delete"
+            | "action.run" | "metrics.get" => Workflow,
+            // State reads use all available parts. Validation rejects unknown commands.
+            "state.get" | "state.subscribe" => Workflow,
+            _ => Workflow,
+        }
+    }
+
+    fn merge(self, dst: &mut DeviceState, src: DeviceState) {
+        match self {
+            Audio => {
+                dst.audio = src.audio;
+                dst.input = src.input;
+                dst.apps = src.apps;
+                dst.comms_sync = src.comms_sync;
+            }
+            Display => dst.displays = src.displays,
+            Bluetooth => {
+                dst.bluetooth = src.bluetooth;
+                dst.bluetooth_error = src.bluetooth_error;
+                dst.bluetooth_status = src.bluetooth_status;
+                dst.connected_bluetooth_id = src.connected_bluetooth_id;
+            }
+            System => {
+                dst.media = src.media;
+                dst.power = src.power;
+                dst.keep_awake = src.keep_awake;
+            }
+            Workflow => {
+                dst.actions = src.actions;
+                dst.scenes = src.scenes;
+                dst.workflow_error = src.workflow_error;
+            }
+        }
+    }
+}
+
+/// Split adapters transfer each device subsystem to an independent handle.
+/// The original owns workflows and metrics. Unsplit adapters retain exclusive access.
 pub trait DeviceAdapter: Send {
+    fn split(&mut self, _part: Subsystem) -> Option<Box<dyn DeviceAdapter>> {
+        None
+    }
+    fn read_part(&mut self, _part: Subsystem) -> Result<DeviceState> {
+        self.read()
+    }
+    fn scene(&self, _id: &str) -> Result<Option<SavedScene>> {
+        Ok(None)
+    }
     fn read(&mut self) -> Result<DeviceState>;
     fn execute(&mut self, c: &Command) -> Result<Option<f64>>;
     /// Explicit opt-in to opening validated targets.
@@ -177,9 +253,10 @@ fn validate_legacy(c: &Command) -> std::result::Result<(), (&'static str, &'stat
 type OnWrite = Box<dyn Fn(&StateEnvelope) + Send>;
 type Logger = Box<dyn FnMut(&str) + Send>;
 
-struct Session<A> {
-    adapter: A,
-    log: Option<Logger>,
+#[derive(Default)]
+struct Session {
+    devices: DeviceState,
+    pending: HashMap<String, (Command, Vec<mpsc::Sender<Reply>>)>,
     on_write: Option<OnWrite>,
     sequence: i64,
     completed: VecDeque<(Command, Reply)>,
@@ -192,19 +269,10 @@ struct Gate {
 }
 struct Permit<'a>(&'a Gate);
 impl Gate {
-    // Background reads also participate in admission so client waits stay bounded.
-    fn enter_background(&self) -> Option<Permit<'_>> {
-        let mut busy = self
-            .ready
-            .wait_while(self.busy.lock().ok()?, |busy| *busy)
-            .ok()?;
-        *busy = true;
-        Some(Permit(self))
-    }
-    fn enter(&self) -> Option<Permit<'_>> {
+    fn enter(&self, wait: Duration) -> Option<Permit<'_>> {
         let (mut busy, _) = self
             .ready
-            .wait_timeout_while(self.busy.lock().ok()?, Duration::from_secs(2), |busy| *busy)
+            .wait_timeout_while(self.busy.lock().ok()?, wait, |busy| *busy)
             .ok()?;
         if *busy {
             return None;
@@ -225,28 +293,41 @@ impl Drop for Permit<'_> {
 /// One service owns one epoch and its last 256 completed requests, including failures.
 pub struct CommandService<A> {
     epoch: String,
-    session: Mutex<Session<A>>,
-    gate: Gate,
+    session: Mutex<Session>,
+    log: Option<Mutex<Logger>>,
+    primary: Mutex<A>,
+    devices: HashMap<Subsystem, Mutex<Box<dyn DeviceAdapter>>>,
+    gates: HashMap<Subsystem, Gate>,
 }
+const WAIT: Duration = Duration::from_secs(2);
+const POISON: crate::Error = crate::Error::Invalid("主机状态异常");
+
 impl<A: DeviceAdapter> CommandService<A> {
-    pub fn new(adapter: A) -> Self {
-        Self {
+    pub fn new(mut adapter: A) -> Self {
+        let devices = ORDER
+            .into_iter()
+            .skip(1)
+            .filter_map(|part| adapter.split(part).map(|a| (part, Mutex::new(a))))
+            .collect();
+        let service = Self {
             epoch: Uuid::new_v4().simple().to_string(),
-            session: Mutex::new(Session {
-                adapter,
-                log: None,
-                on_write: None,
-                sequence: 0,
-                completed: VecDeque::new(),
-            }),
-            gate: Gate::default(),
+            session: Mutex::default(),
+            log: None,
+            primary: Mutex::new(adapter),
+            devices,
+            gates: ORDER.into_iter().map(|p| (p, Gate::default())).collect(),
+        };
+        // Seed the last-known fields before independent writes can race the first read.
+        if !service.devices.is_empty() {
+            for part in ORDER {
+                let _ = service.refresh(part);
+            }
         }
+        service
     }
     /// Log completed commands once, excluding replays and validation failures.
     pub fn with_log(mut self, log: impl FnMut(&str) + Send + 'static) -> Self {
-        if let Ok(session) = self.session.get_mut() {
-            session.log = Some(Box::new(log));
-        }
+        self.log = Some(Mutex::new(Box::new(log)));
         self
     }
 
@@ -261,16 +342,84 @@ impl<A: DeviceAdapter> CommandService<A> {
         self
     }
 
-    /// Internal device notifications must not evict client IDs from the replay cache.
-    pub fn observe(&self) -> Option<StateEnvelope> {
-        let _permit = self.gate.enter_background()?;
-        let mut session = self.session.lock().ok()?;
-        self.dispatch(&mut session, &Command::new("state.get"))
-            .ok()?
-            .state
+    fn access<T>(
+        &self,
+        part: Subsystem,
+        f: impl FnOnce(&mut dyn DeviceAdapter) -> Result<T>,
+    ) -> Result<T> {
+        if let Some(handle) = self.devices.get(&part) {
+            f(handle.lock().map_err(|_| POISON)?.as_mut())
+        } else {
+            f(&mut *self.primary.lock().map_err(|_| POISON)?)
+        }
     }
 
-    /// Validate before waiting up to two seconds for exclusive adapter access.
+    fn read_part(&self, part: Subsystem) -> Result<DeviceState> {
+        self.access(part, |a| {
+            if self.devices.is_empty() {
+                a.read()
+            } else {
+                a.read_part(part)
+            }
+        })
+    }
+
+    fn merge(&self, devices: &mut DeviceState, part: Subsystem, state: DeviceState) {
+        if self.devices.is_empty() {
+            *devices = state;
+        } else {
+            part.merge(devices, state);
+        }
+    }
+
+    fn refresh(&self, part: Subsystem) -> Result<()> {
+        let state = self.read_part(part)?;
+        let mut s = self.session.lock().map_err(|_| POISON)?;
+        self.merge(&mut s.devices, part, state);
+        Ok(())
+    }
+
+    fn snapshot(
+        &self,
+        write: bool,
+        updates: Vec<(Subsystem, DeviceState)>,
+    ) -> Result<StateEnvelope> {
+        let mut s = self.session.lock().map_err(|_| POISON)?;
+        // Publish all fields of a scene together, even if another writer finishes mid-readback.
+        for (part, state) in updates {
+            self.merge(&mut s.devices, part, state);
+        }
+        s.sequence += 1;
+        let state = StateEnvelope {
+            epoch: self.epoch.clone(),
+            sequence: s.sequence,
+            observed_at: now(),
+            devices: s.devices.clone(),
+        };
+        if write && let Some(callback) = &s.on_write {
+            callback(&state);
+        }
+        Ok(state)
+    }
+
+    // Never queue behind a write. Merge each free part while its permit is held,
+    // then release it before reading the next. Busy fields retain their last observation.
+    fn refresh_available(&self) -> Result<()> {
+        for part in ORDER {
+            if (part == Workflow || self.devices.contains_key(&part))
+                && let Some(_permit) = self.gates[&part].enter(Duration::ZERO)
+            {
+                self.refresh(part)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn observe(&self) -> Option<StateEnvelope> {
+        self.refresh_available().ok()?;
+        self.snapshot(false, vec![]).ok()
+    }
+
     pub fn handle(&self, c: &Command) -> Reply {
         let failure = |code: &str, msg: &str| Reply {
             id: c.id.clone(),
@@ -284,32 +433,62 @@ impl<A: DeviceAdapter> CommandService<A> {
         if let Err((code, msg)) = validate(c) {
             return failure(code, msg);
         }
-        let Some(_permit) = self.gate.enter() else {
-            return failure("BUSY", "主机忙，请稍后重试");
+        let busy = || failure("BUSY", "主机忙，请稍后重试");
+        let conflict = || failure("ID_CONFLICT", "相同 ID 不得提交不同命令");
+        let same = |prev: &Command| {
+            prev == c && serde_json::to_vec(prev).ok() == serde_json::to_vec(c).ok()
         };
-        let Ok(mut session) = self.session.lock() else {
+        let Ok(mut s) = self.session.lock() else {
             return failure("UNKNOWN", "结果未确认：主机状态异常");
         };
-        if let Some((prev, reply)) = session.completed.iter().find(|(prev, _)| prev.id == c.id) {
-            return if prev == c && serde_json::to_vec(prev).ok() == serde_json::to_vec(c).ok() {
+        if let Some((prev, reply)) = s.completed.iter().find(|(prev, _)| prev.id == c.id) {
+            return if same(prev) {
                 reply.clone()
             } else {
-                failure("ID_CONFLICT", "相同 ID 不得提交不同命令")
+                conflict()
             };
         }
-        let reply = self
-            .dispatch(&mut session, c)
-            .unwrap_or_else(|e| failure("UNKNOWN", &format!("结果未确认：{e}")));
-        session.completed.push_back((c.clone(), reply.clone()));
-        if session.completed.len() > 256 {
-            session.completed.pop_front();
+        if let Some((prev, waiters)) = s.pending.get_mut(&c.id) {
+            if !same(prev) {
+                return conflict();
+            }
+            let (tx, rx) = mpsc::channel();
+            waiters.push(tx);
+            drop(s);
+            return rx.recv_timeout(WAIT).unwrap_or_else(|_| busy());
         }
-        if let Some(log) = &mut session.log {
+        s.pending.insert(c.id.clone(), (c.clone(), vec![]));
+        drop(s);
+
+        let reply = match self.dispatch(c) {
+            Ok(Some(reply)) => reply,
+            Ok(None) => busy(),
+            Err(e) => failure("UNKNOWN", &format!("结果未确认：{e}")),
+        };
+        if let Ok(mut s) = self.session.lock() {
+            if let Some((_, waiters)) = s.pending.remove(&c.id) {
+                for tx in waiters {
+                    let _ = tx.send(reply.clone());
+                }
+            }
+            if reply.code != "BUSY" {
+                s.completed.push_back((c.clone(), reply.clone()));
+                if s.completed.len() > 256 {
+                    s.completed.pop_front();
+                }
+            }
+        }
+        if reply.code != "BUSY"
+            && let Some(log) = &self.log
+            && let Ok(mut log) = log.lock()
+        {
             log(&format!("{} {} {}", c.id, c.r#type, reply.code));
         }
         reply
     }
-    fn dispatch(&self, s: &mut Session<A>, c: &Command) -> Result<Reply> {
+
+    // None is an admission timeout, which must remain retryable.
+    fn dispatch(&self, c: &Command) -> Result<Option<Reply>> {
         let mut reply = Reply {
             id: c.id.clone(),
             success: true,
@@ -319,36 +498,97 @@ impl<A: DeviceAdapter> CommandService<A> {
             value: None,
             metrics: None,
         };
-        if c.r#type == "metrics.get"
-            && let Some(metrics) = s.adapter.sample()
+        let kind = c.r#type.as_str();
+        let read = matches!(kind, "state.get" | "state.subscribe");
+        if read && !self.devices.is_empty() {
+            self.refresh_available()?;
+            reply.state = Some(self.snapshot(false, vec![])?);
+            return Ok(Some(reply));
+        }
+        let part = if self.devices.is_empty() {
+            Workflow
+        } else {
+            Subsystem::for_command(kind)
+        };
+        let Some(_first) = self.gates[&part].enter(WAIT) else {
+            return Ok(None);
+        };
+        if kind == "metrics.get"
+            && let Some(metrics) = self.primary.lock().map_err(|_| POISON)?.sample()
         {
             reply.metrics = Some(metrics?);
             reply.message = "监控采样".into();
-            return Ok(reply);
+            return Ok(Some(reply));
         }
-        let write = !matches!(c.r#type.as_str(), "state.get" | "state.subscribe");
-        if c.r#type == "launch.run" {
-            s.adapter.launch(
-                c.resource_id
-                    .as_deref()
-                    .ok_or(crate::Error::Invalid("启动目标无效"))?,
-            )?
-        } else if write {
-            reply.value = s.adapter.execute(c)?
+        let scene = if kind == "scene.run" {
+            self.primary
+                .lock()
+                .map_err(|_| POISON)?
+                .scene(c.resource_id.as_deref().unwrap_or_default())?
+        } else {
+            None
+        };
+        let mut permits = Vec::new();
+        if part == Workflow && !self.devices.is_empty() {
+            for group in ORDER.into_iter().skip(1) {
+                let needs = |t: &str| {
+                    if t == "action.run" {
+                        group == System
+                    } else {
+                        Subsystem::for_command(t) == group
+                    }
+                };
+                if needs(kind)
+                    || scene
+                        .as_ref()
+                        .is_some_and(|s| s.steps.iter().any(|step| needs(&step.r#type)))
+                {
+                    let Some(permit) = self.gates[&group].enter(WAIT) else {
+                        return Ok(None);
+                    };
+                    permits.push((group, permit));
+                }
+            }
         }
-        // An observation failure cannot tell us whether a write took effect.
-        let devices = s.adapter.read()?;
-        s.sequence += 1;
-        reply.state = Some(StateEnvelope {
-            epoch: self.epoch.clone(),
-            sequence: s.sequence,
-            observed_at: now(),
-            devices,
-        });
-        if write && let (Some(callback), Some(state)) = (&s.on_write, &reply.state) {
-            callback(state);
+        let result = if read {
+            Ok(None)
+        } else if let Some(scene) = scene {
+            crate::workflow::run_scene(&scene, |step| {
+                self.access(Subsystem::for_command(&step.r#type), |a| a.execute(step))
+            })
+        } else if kind == "launch.run" {
+            self.access(part, |a| {
+                a.launch(
+                    c.resource_id
+                        .as_deref()
+                        .ok_or(crate::Error::Invalid("启动目标无效"))?,
+                )
+            })?;
+            Ok(None)
+        } else {
+            self.access(part, |a| a.execute(c))
+        };
+        match result {
+            Ok(value) => reply.value = value,
+            Err(ref e @ crate::Error::Scene { completed, .. }) => {
+                reply.success = false;
+                reply.code = "UNKNOWN".into();
+                reply.message = format!("结果未确认：{e}");
+                reply.value = Some(completed as f64);
+            }
+            Err(e) => return Err(e),
         }
-        Ok(reply)
+        let mut updates = Vec::new();
+        for group in std::iter::once(part).chain(permits.iter().map(|(p, _)| *p)) {
+            match self.read_part(group) {
+                Ok(state) => updates.push((group, state)),
+                Err(e) if reply.success => return Err(e),
+                // Preserve the original step error and other successful readbacks.
+                Err(_) => (),
+            }
+        }
+        reply.state = Some(self.snapshot(!read, updates)?);
+        Ok(Some(reply))
     }
 }
 

@@ -10,7 +10,7 @@ pub struct AudioItem {
     pub is_default: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Default, Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct AudioSnapshot {
     pub devices: Vec<AudioItem>,
@@ -58,7 +58,7 @@ pub struct DisplayItem {
     pub color: ColorState,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Default, Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct DeviceState {
     #[serde(default)]
