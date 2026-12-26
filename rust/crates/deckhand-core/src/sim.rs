@@ -1,11 +1,17 @@
 //! In-memory test devices with an independently observable write counter.
-use crate::{Error, Result, command::DeviceAdapter, model::*};
+use crate::{
+    Error, Result,
+    command::{DeviceAdapter, Subsystem},
+    model::*,
+};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
 
+#[derive(Clone)]
 pub struct SimulatedAdapter {
+    delays: std::collections::HashMap<Subsystem, std::time::Duration>,
     apps: Vec<AppSession>,
     track: u8,
     media: MediaState,
@@ -20,6 +26,7 @@ pub struct SimulatedAdapter {
 impl Default for SimulatedAdapter {
     fn default() -> Self {
         Self {
+            delays: Default::default(),
             apps: ["Discord", "Music", "Browser"]
                 .map(|name| AppSession {
                     id: name.into(),
@@ -49,12 +56,25 @@ impl Default for SimulatedAdapter {
     }
 }
 impl SimulatedAdapter {
+    pub fn with_latency(mut self, part: Subsystem, delay: std::time::Duration) -> Self {
+        self.delays.insert(part, delay);
+        self
+    }
+    fn start_write(&self, part: Subsystem) {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        if let Some(delay) = self.delays.get(&part) {
+            std::thread::sleep(*delay);
+        }
+    }
     /// Retain this handle to observe writes after moving the adapter into a service.
     pub fn write_counter(&self) -> Arc<AtomicUsize> {
         self.writes.clone()
     }
 }
 impl DeviceAdapter for SimulatedAdapter {
+    fn split(&mut self, _: Subsystem) -> Option<Box<dyn DeviceAdapter>> {
+        Some(Box::new(self.clone()))
+    }
     fn read(&mut self) -> Result<DeviceState> {
         let devices = [
             ("demo-audio", "模拟音箱（测试）"),
@@ -118,11 +138,11 @@ impl DeviceAdapter for SimulatedAdapter {
         })
     }
     fn launch(&mut self, _: &str) -> Result<()> {
-        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.start_write(Subsystem::System);
         Ok(())
     }
     fn execute(&mut self, c: &Command) -> Result<Option<f64>> {
-        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.start_write(Subsystem::for_command(&c.r#type));
         let id = c.resource_id.as_deref().unwrap_or_default();
         let value = c.value.unwrap_or_default();
         let field = match c.r#type.as_str() {

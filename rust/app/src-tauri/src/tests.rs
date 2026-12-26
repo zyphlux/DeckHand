@@ -89,7 +89,16 @@ fn simulated_pipe() {
                     .iter()
                     .any(|w| w.kind == "hdr" && w.target.as_deref() == Some("demo-display"))
             );
-            assert!(!data_dir().unwrap().join("deck.json").exists());
+            let file = data_dir().unwrap().join("deck.json");
+            let saved = fs::read(&file).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<DeckProfile>(&saved).unwrap(),
+                profile
+            );
+            let other = Arc::new(Mutex::new(DeckStore::new(data_dir().unwrap())));
+            assert_eq!(load_profile(&other).await.unwrap(), profile);
+            assert_eq!(load_profile(&deck).await.unwrap(), profile);
+            assert_eq!(fs::read(&file).unwrap(), saved);
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
             let stream = tokio::spawn(host::subscribe(move |s| {
                 let _ = tx.send(s);
@@ -114,4 +123,30 @@ fn simulated_pipe() {
         .await
         .unwrap();
     });
+}
+
+#[test]
+fn first_run_preserves_corruption_and_lockout() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("deck.json");
+    let deck = Arc::new(Mutex::new(DeckStore::new(dir.path())));
+    fs::write(&file, "{").unwrap();
+    block_on(load_profile(&deck)).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{");
+    fs::remove_file(&file).unwrap();
+    block_on(load_profile(&deck)).unwrap();
+    assert!(!file.exists());
+}
+
+#[test]
+fn first_run_loser_reloads_winner_after_discovery() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = DeckStore::new(dir.path());
+    let mut b = DeckStore::new(dir.path());
+    let first = a.load();
+    let second = b.load();
+    assert_ne!(first.home_page_id, second.home_page_id);
+    assert_eq!(a.initialize(first.clone()).unwrap(), first);
+    assert_eq!(b.initialize(second).unwrap(), first);
+    assert_eq!(a.load(), first);
 }
