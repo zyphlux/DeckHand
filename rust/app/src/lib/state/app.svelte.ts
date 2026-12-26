@@ -12,15 +12,14 @@ import type {
   UiThemeSetting,
 } from "$lib/api/types";
 import {
-  cleanProfile,
   columnsOf,
   defaultSizeForKind,
   findSpace,
   getKindLabel,
   newUuid,
-  normalizeLegacyAccents,
   updateWidget,
 } from "$lib/deck/rules";
+import { DeckSession } from "$lib/deck/session.svelte";
 import {
   detectSystemLocale,
   displayPageName,
@@ -32,6 +31,17 @@ import {
 
 export type ThemeMode = "dark" | "light";
 export type MainView = "control" | "devices" | "automate" | "settings";
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
+export interface ToastOptions {
+  isError?: boolean;
+  durationMs?: number;
+  action?: ToastAction | null;
+}
 
 export const MAIN_VIEWS: readonly MainView[] = [
   "control",
@@ -95,13 +105,11 @@ class AppStore {
   themePref = $state<UiThemeSetting>(null);
   languagePref = $state<UiLanguageSetting>(null);
   envelope = $state<StateEnvelope | null>(null);
-  deck = $state<DeckProfile | null>(null);
   activePageId = $state<string>("");
   activeView = $state<MainView>("control");
   activeSection = $state<string | null>(null);
   navigationSeq = $state<number>(0);
   pendingEditTarget = $state<string | null>(null);
-  controlEditDirty = $state<boolean>(false);
   metrics = $state<MetricsSnapshot | null>(null);
   private metricsErrorRaw = $state<string | null>(null);
   loading = $state<boolean>(true);
@@ -109,6 +117,9 @@ class AppStore {
   toastMessage = $state<string>("");
   toastError = $state<boolean>(false);
   toastVisible = $state<boolean>(false);
+  toastAction = $state<ToastAction | null>(null);
+
+  readonly deckSession: DeckSession;
 
   private initialized = $state<boolean>(false);
   private unsubscribeState: Promise<() => void> | null = null;
@@ -120,8 +131,41 @@ class AppStore {
   private urlLangOverride: UiLocale | null = null;
 
   constructor() {
+    this.deckSession = new DeckSession(
+      async (profile) => {
+        const client = getClient();
+        try {
+          await client.saveDeck(profile);
+        } catch (err) {
+          throw new Error(
+            err instanceof Error ? hostError(null, err.message) : t("deck.saveFailed")
+          );
+        }
+      },
+      {
+        onProfileChange: (profile) => {
+          if (this.activePageId && !profile.Pages.some((p) => p.Id === this.activePageId)) {
+            this.setActivePage(profile.HomePageId);
+          }
+        },
+        onSaveError: (message, retry) => {
+          this.showToast(t("deck.unsavedError", { message }), {
+            isError: true,
+            durationMs: 6000,
+            action: {
+              label: t("common.retry"),
+              onClick: retry,
+            },
+          });
+        },
+      }
+    );
     this.applyUrlOverrides();
     this.initNavigationState();
+  }
+
+  get deck(): DeckProfile | null {
+    return this.deckSession.shown;
   }
 
   get isInitialized(): boolean {
@@ -324,17 +368,29 @@ class AppStore {
     }
   }
 
-  showToast(message: string, isError = false): void {
+  showToast(message: string, optionsOrError: boolean | ToastOptions = false): void {
+    const opts: ToastOptions =
+      typeof optionsOrError === "boolean" ? { isError: optionsOrError } : optionsOrError;
     this.toastMessage = message;
-    this.toastError = isError;
+    this.toastError = Boolean(opts.isError);
+    this.toastAction = opts.action ?? null;
     this.toastVisible = true;
     if (this.toastTimer !== null) {
       clearTimeout(this.toastTimer);
     }
+    const duration = opts.durationMs ?? (opts.action ? 6000 : 2400);
     this.toastTimer = setTimeout(() => {
-      this.toastVisible = false;
+      this.dismissToast();
+    }, duration);
+  }
+
+  dismissToast(): void {
+    if (this.toastTimer !== null) {
+      clearTimeout(this.toastTimer);
       this.toastTimer = null;
-    }, 2400);
+    }
+    this.toastVisible = false;
+    this.toastAction = null;
   }
 
   async bootstrap(): Promise<void> {
@@ -360,7 +416,7 @@ class AppStore {
     const client = getClient();
     try {
       const profile = await client.loadDeck();
-      this.deck = profile;
+      this.deckSession.load(profile);
       if (!this.activePageId || !profile.Pages.some((p) => p.Id === this.activePageId)) {
         const storedPage = readStorage(LAST_PAGE_STORAGE_KEY);
         if (storedPage && profile.Pages.some((p) => p.Id === storedPage)) {
@@ -374,22 +430,6 @@ class AppStore {
         err instanceof Error ? hostError(null, err.message) : t("errors.loadDeckFailed"),
         true
       );
-    }
-  }
-
-  async saveDeck(profile: DeckProfile): Promise<void> {
-    const client = getClient();
-    const prepared = cleanProfile(normalizeLegacyAccents(profile));
-    try {
-      await client.saveDeck(prepared);
-    } catch (err) {
-      throw new Error(
-        err instanceof Error ? hostError(null, err.message) : t("deck.saveFailed")
-      );
-    }
-    this.deck = prepared;
-    if (!prepared.Pages.some((p) => p.Id === this.activePageId)) {
-      this.setActivePage(prepared.HomePageId);
     }
   }
 
@@ -455,54 +495,55 @@ class AppStore {
       this.showToast(t("deck.notLoaded"), true);
       return;
     }
-    const base = normalizeLegacyAccents(profile);
-    const page =
-      base.Pages.find((p) => p.Id === this.activePageId) ??
-      base.Pages.find((p) => p.Id === base.HomePageId) ??
-      base.Pages[0];
-    if (!page) return;
 
-    const cols = columnsOf(base, page);
-    const { width, height } = defaultSizeForKind(kind, cols);
-    const spot = findSpace(page, cols, width, height);
-    if (!spot) {
-      this.showToast(t("deck.noSpacePin"), true);
+    let pinnedPageName = "";
+    const res = this.deckSession.apply(t("deck.opPin"), (base) => {
+      const page =
+        base.Pages.find((p) => p.Id === this.activePageId) ??
+        base.Pages.find((p) => p.Id === base.HomePageId) ??
+        base.Pages[0];
+      if (!page) {
+        throw new Error(t("validation.missingPage"));
+      }
+      const cols = columnsOf(base, page);
+      const { width, height } = defaultSizeForKind(kind, cols);
+      const spot = findSpace(page, cols, width, height);
+      if (!spot) {
+        throw new Error(t("deck.noSpacePin"));
+      }
+
+      const widget: DeckWidget = {
+        Id: newUuid(),
+        Kind: kind,
+        Title: "",
+        X: spot.X,
+        Y: spot.Y,
+        Width: width,
+        Height: height,
+        Target: target,
+        Text: kind === "note" ? "" : null,
+        Accent: "auto",
+      };
+
+      const result = updateWidget(base, page.Id, widget);
+      if (result.error || !result.profile) {
+        throw new Error(result.error ?? t("deck.pinFailed"));
+      }
+      pinnedPageName = page.Name;
+      return result.profile;
+    });
+
+    if (!res.ok) {
+      this.showToast(res.error || t("deck.pinFailed"), true);
       return;
     }
 
-    const widget: DeckWidget = {
-      Id: newUuid(),
-      Kind: kind,
-      Title: "",
-      X: spot.X,
-      Y: spot.Y,
-      Width: width,
-      Height: height,
-      Target: target,
-      Text: kind === "note" ? "" : null,
-      Accent: "auto",
-    };
-
-    const result = updateWidget(base, page.Id, widget);
-    if (result.error || !result.profile) {
-      this.showToast(result.error ?? t("deck.pinFailed"), true);
-      return;
-    }
-
-    try {
-      await this.saveDeck(result.profile);
-      this.showToast(
-        t("deck.pinned", {
-          title: displayTitle.trim() || getKindLabel(kind),
-          page: displayPageName(page.Name),
-        })
-      );
-    } catch (err) {
-      this.showToast(
-        err instanceof Error ? hostError(null, err.message) : t("deck.pinSaveFailed"),
-        true
-      );
-    }
+    this.showToast(
+      t("deck.pinned", {
+        title: displayTitle.trim() || getKindLabel(kind),
+        page: displayPageName(pinnedPageName),
+      })
+    );
   }
 
   async destroy(): Promise<void> {

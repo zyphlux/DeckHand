@@ -198,13 +198,14 @@ There is a **single top bar per view (44 px):**
 ### 8.3 Interaction rules
 
 - **Use first, edit second.** In Control, a tap or drag operates the control.
+- **One edit model (autosave + undo).** Every deck mutation — whether from layout edit mode, context menus, the Inspector, page management, pinning, or Settings — is validated up front, applied optimistically, persisted through a single serialized save queue, and added to a 20-step undo/redo stack (`Ctrl+Z`, `Ctrl+Y`, `Ctrl+Shift+Z` in Control outside text inputs). On save failure the UI rolls back to the last confirmed profile and shows an error toast with a **重试 / Retry** action.
 - **Context menu:** right-click or long-press (500 ms) on a control opens 编辑 / Edit…, 换颜色 / Colour, 更换目标 / Change target, 移到页面 / Move to page, 删除 / Remove. This allows small changes without entering layout edit mode. Edit… opens the inspector as a right-side sheet over the panel.
-- **Layout edit mode** (pencil or the E key) is for arranging. The palette is a bottom sheet, and Done/Cancel sit in the top bar. Esc cancels (with confirmation if the draft changed).
-- **Pages:** tabs in the Control top bar; ←/→ or Ctrl+Tab switch pages; "+" appears in edit mode; a page's own settings are in its tab context menu (rename, columns, set as home, use as tray panel, delete).
+- **Layout edit mode** (pencil or the E key) is a view affordance for arranging (grid slots, drag/resize handles, and the palette bottom sheet), not a save transaction. The top bar shows a save status dot (saving / saved / failed), Undo/Redo with an undo menu containing "撤销本次编辑的全部更改 / Revert all changes in this edit session", Compact, Inspector, and **完成 / Done** (no Cancel). `Esc` closes menus/inspector or leaves layout mode.
+- **Pages:** tabs in the Control top bar show small Home and Tray badges; ←/→ or Ctrl+Tab switch pages; "+" is always visible; the active tab has a visible `⋯` button (alongside right-click and 500 ms long-press) opening the page menu (rename, columns, reorder, set as home, use as tray panel, delete). Reducing columns automatically reflows overflowing widgets, and Undo reverts it.
 - **Navigation keyboard:** Ctrl+1…4 switch views. The rail is fully keyboard-reachable with a visible focus ring.
 - The last view and page are remembered in `localStorage` and restored on open.
-- **Flyout:** its pencil opens main → Control in edit mode on the flyout page. A small "打开 DeckHand / Open DeckHand" link sits at the bottom.
-- Every destructive action uses an inline confirm (a second click within 3 s), not a modal.
+- **Flyout:** its pencil opens main → Control in edit mode on the flyout page (creating and autosaving a tray page if none exists yet). A small "打开 DeckHand / Open DeckHand" link sits at the bottom.
+- **Destructive deck actions** (remove control, delete page) execute immediately and show a 6 s toast with **撤销 / Undo**, replacing the 3 s two-click inline confirm. (Automate views keep inline confirm until migrated.)
 
 ## 9. Complete bilingual coverage
 
