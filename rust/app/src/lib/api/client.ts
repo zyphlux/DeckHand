@@ -817,8 +817,8 @@ export class MockClient implements DeckHandClient {
         Success: false,
         Code: "DEVICE_ERROR",
         Message: message,
-        State: null,
-        Value: null,
+        State: type === "scene.run" ? this.envelope() : null,
+        Value: err instanceof Error && "completed" in err ? Number(err.completed) : null,
         Metrics: null,
       };
     }
@@ -1132,7 +1132,12 @@ export class MockClient implements DeckHandClient {
         if (!sc) throw new Error(MOCK_HOST_ZH.sceneNotFound);
         let completed = 0;
         for (const step of sc.Steps) {
-          this.applyCommand(step.Type, step.ResourceId, step.Value);
+          try {
+            this.applyCommand(step.Type, step.ResourceId, step.Value);
+          } catch (err) {
+            this.sequence++;
+            throw Object.assign(new Error(err instanceof Error ? err.message : MOCK_HOST_ZH.commandFailed), { completed });
+          }
           completed += 1;
         }
         return completed;

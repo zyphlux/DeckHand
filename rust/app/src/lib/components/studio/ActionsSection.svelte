@@ -4,6 +4,10 @@
   import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import { createInlineConfirm } from "$lib/ui/confirm.svelte";
+  import LaunchPicker from "../launcher/LaunchPicker.svelte";
+  import { pickLaunchTarget, type PickerTab } from "$lib/api/launcher";
+  import { actionDraft, actions } from "$lib/state/automate-draft.svelte";
+  import { chord, normalize, shortcutError } from "$lib/state/shortcut";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -13,12 +17,62 @@
 
   let { devices, filter = "" }: Props = $props();
 
-  let editingId = $state<string | null>(null);
-  let name = $state("");
-  let target = $state("");
-  let shortcut = $state("");
-  let busy = $state(false);
-  let formError = $state("");
+  const draft = $derived(actions.draft!);
+  const editingId = $derived(draft.id);
+  let working = $state(false);
+  const busy = $derived(working || actions.saving);
+  let tab = $state<PickerTab | null>(null);
+  let manual = $state(false);
+  let editor: HTMLElement;
+  let pressed = "";
+  let modifiers = $state("");
+  let recorded = false;
+  const issue = $derived(draft.shortcut.trim() ? shortcutError(draft.shortcut) ??
+    (/^(?:[a-z]:[\\/]|[\\/]{2}).*\.exe$/i.test(draft.target.trim()) ? null : "exe") : null);
+
+  function capture(e: KeyboardEvent) {
+    if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey && (e.shiftKey || recorded)) {
+      modifiers = "";
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    const next = chord(e);
+    if (["Control", "Alt", "Shift", "Meta"].includes(e.key) && !pressed) {
+      modifiers = next;
+      return;
+    }
+    modifiers = "";
+    if (pressed) {
+      draft.shortcut += "+" + next.split("+").at(-1);
+    } else {
+      draft.shortcut = next;
+    }
+    pressed = e.code;
+    recorded = true;
+  }
+
+  function release(e: KeyboardEvent) {
+    if (pressed === e.code) pressed = "";
+    if (modifiers && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+      draft.shortcut = modifiers;
+      modifiers = "";
+    }
+  }
+
+  async function browse(folder: boolean) {
+    working = true;
+    const current = draft;
+    try {
+      const path = await pickLaunchTarget(folder, t(folder ? "launcher.pickFolderTitle" : "launcher.pickFileTitle"));
+      if (path && current === actions.draft) current.target = path;
+    } catch (err) {
+      actions.error = err instanceof Error ? err.message : t("errors.operationFailed");
+    } finally {
+      working = false;
+    }
+  }
 
   const deleteConfirm = createInlineConfirm();
 
@@ -42,25 +96,14 @@
     }));
   });
 
-  function startEdit(act: SavedAction): void {
-    editingId = act.Id;
-    name = act.Name;
-    target = act.Target;
-    shortcut = act.Shortcut ?? "";
-    formError = "";
-  }
-
-  function cancelEdit(): void {
-    editingId = null;
-    name = "";
-    target = "";
-    shortcut = "";
-    formError = "";
+  function startEdit(act?: SavedAction) {
+    if (!act || act.Id !== draft.id) actions.start(actionDraft(act));
+    editor.scrollIntoView({ block: "start" });
   }
 
   async function runAction(act: SavedAction): Promise<void> {
     if (busy) return;
-    busy = true;
+    working = true;
     try {
       await appStore.sendCommand("action.run", act.Id);
       appStore.showToast(t("controls.button.actionTriggered", { name: act.Name }));
@@ -70,18 +113,15 @@
         true
       );
     } finally {
-      busy = false;
+      working = false;
     }
   }
 
   async function deleteAction(act: SavedAction): Promise<void> {
     if (busy) return;
-    busy = true;
+    working = true;
     try {
       await appStore.sendCommand("action.delete", act.Id);
-      if (editingId === act.Id) {
-        cancelEdit();
-      }
       appStore.showToast(t("studio.actions.deleted", { name: act.Name }));
     } catch (err) {
       appStore.showToast(
@@ -89,38 +129,40 @@
         true
       );
     } finally {
-      busy = false;
+      working = false;
     }
   }
 
   async function saveAction(e: Event): Promise<void> {
     e.preventDefault();
-    formError = "";
+    if (busy || issue) return;
+    const { name, target, shortcut } = draft;
+    actions.error = "";
     if (!name.trim() || !target.trim()) {
-      formError = t("studio.actions.formRequired");
+      actions.error = t("studio.actions.formRequired");
       return;
     }
-    busy = true;
+    actions.saving = true;
     try {
-      const isUpdate = editingId !== null;
+      const isUpdate = !!editingId;
       const action: SavedAction = {
-        Id: editingId ?? newUuid(),
+        Id: editingId || newUuid(),
         Name: name.trim(),
         Target: target.trim(),
-        Shortcut: shortcut.trim() ? shortcut.trim() : null,
+        Shortcut: shortcut.trim() ? normalize(shortcut) : null,
       };
       await appStore.sendCommand("action.save", null, null, { action });
-      cancelEdit();
+      actions.replace(actions.pending ?? actionDraft());
       appStore.showToast(
         isUpdate
           ? t("automate.actionUpdated", { name: action.Name })
           : t("studio.actions.saved", { name: action.Name })
       );
     } catch (err) {
-      formError =
+      actions.error =
         err instanceof Error ? hostError(null, err.message) : t("studio.actions.saveFailed");
     } finally {
-      busy = false;
+      actions.saving = false;
     }
   }
 </script>
@@ -200,7 +242,7 @@
                 ]}
                 title={t("studio.actions.deleteTitle")}
                 aria-label={t("common.deleteNamed", { name: act.Name })}
-                disabled={busy}
+                disabled={busy || editingId === act.Id || actions.pending?.id === act.Id}
                 onclick={() => {
                   deleteConfirm.trigger(act.Id, () => void deleteAction(act));
                 }}
@@ -217,62 +259,76 @@
     {/if}
   </article>
 
-  <article class="panel">
-    <div class="panel__head">
-      <div class="panel__title-group">
-        <span class="panel__icon">
-          <Icon name={editingId ? "edit" : "plus"} />
-        </span>
-        <h3 class="panel__title">
-          {editingId ? t("automate.editAction") : t("studio.actions.addTitle")}
-        </h3>
-      </div>
-    </div>
-
-    <form class="action-form" onsubmit={saveAction}>
-      <label class="field">
-        <span class="field__label">{t("studio.actions.name")}</span>
-        <input
-          class="input"
-          type="text"
-          placeholder={t("studio.actions.namePlaceholder")}
-          bind:value={name}
-        />
-      </label>
-
-      <label class="field">
-        <span class="field__label">{t("studio.actions.target")}</span>
-        <input
-          class="input mono-input"
-          type="text"
-          placeholder="C:\Windows\System32\SnippingTool.exe"
-          bind:value={target}
-        />
-      </label>
-
-      <label class="field">
-        <span class="field__label">{t("studio.actions.shortcut")}</span>
-        <input class="input mono-input" type="text" placeholder="Ctrl+Shift+S" bind:value={shortcut} />
-      </label>
-
-      {#if formError}
-        <p class="notice-inline notice-inline--danger" role="alert">{formError}</p>
+  <article class="panel" bind:this={editor}>
+    <div class="form-actions">
+      <h3 class="panel__title">{editingId ? t("automate.editAction") : t("studio.actions.addTitle")}</h3>
+      {#if editingId}
+        <button class="btn" disabled={busy} onclick={() => startEdit()}>＋ {t("sceneEditor.newAction")}</button>
       {/if}
-
-      <div class="form-actions">
-        <button type="submit" class="btn btn--primary" disabled={busy}>
-          <Icon name="check" size="sm" />
-          <span>{editingId ? t("automate.updateAction") : t("studio.actions.save")}</span>
-        </button>
-        {#if editingId}
-          <button type="button" class="btn" disabled={busy} onclick={cancelEdit}>
-            {t("common.cancel")}
+    </div>
+    <form onsubmit={saveAction}>
+      <fieldset class="action-form" disabled={busy}>
+        <label class="field">
+          <span class="field__label">{t("studio.actions.name")}</span>
+          <input class="input" maxlength="100" placeholder={t("studio.actions.namePlaceholder")} bind:value={draft.name} />
+        </label>
+        <label class="field">
+          <span class="field__label">{t("studio.actions.target")}</span>
+          <input class="input mono-input" maxlength="2048" placeholder={t("launcher.manualEntry")} bind:value={draft.target} />
+        </label>
+        <div class="form-actions">
+          <button type="button" class="btn" onclick={() => tab = "apps"}>{t("launcher.tabApps")}</button>
+          <button type="button" class="btn" onclick={() => tab = "settings"}>{t("launcher.tabSettings")}</button>
+          <button type="button" class="btn" onclick={() => browse(false)}>{t("launcher.chooseFile")}</button>
+          <button type="button" class="btn" onclick={() => browse(true)}>{t("launcher.chooseFolder")}</button>
+        </div>
+        <span class="field__label">{t("studio.actions.shortcut")}</span>
+        {#if manual}
+          <input class="input mono-input" aria-label={t("studio.actions.shortcut")} maxlength="100" bind:value={draft.shortcut} />
+        {:else}
+          <button type="button" class="btn capture" aria-label={t("sceneEditor.press")}
+            onkeydown={capture} onkeyup={release}
+            onblur={() => { pressed = ""; modifiers = ""; recorded = false; }}>
+            {#each (modifiers || draft.shortcut).split("+").filter(Boolean) as key}
+              <span class="keycap">{key}</span>
+            {:else}
+              {t("sceneEditor.press")}
+            {/each}
           </button>
         {/if}
-      </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn--ghost" onclick={() => manual = !manual}>
+            {manual ? t("sceneEditor.press") : t("sceneEditor.manual")}
+          </button>
+          <button type="button" class="btn btn--ghost" onclick={() => draft.shortcut = ""}>{t("common.clear")}</button>
+        </div>
+        {#if issue}<span class="notice-inline notice-inline--danger" role="alert">{t(`sceneEditor.${issue}`)}</span>{/if}
+        {#if actions.error}<span class="notice-inline notice-inline--danger" role="alert">{actions.error}</span>{/if}
+        {#if actions.pending}<strong>{t("sceneEditor.dirty")}</strong>{/if}
+        <div class="form-actions">
+          <button type="submit" class="btn btn--primary" disabled={!!issue}>
+            {actions.pending ? t("common.save") : editingId ? t("automate.updateAction") : t("studio.actions.save")}
+          </button>
+          {#if actions.pending}
+            <button type="button" class="btn" onclick={() => actions.replace()}>{t("sceneEditor.discard")}</button>
+            <button type="button" class="btn" onclick={() => actions.pending = null}>{t("sceneEditor.continue")}</button>
+          {:else if editingId || actions.dirty}
+            <button type="button" class="btn" onclick={() => actions.replace(actionDraft())}>{t("common.cancel")}</button>
+          {/if}
+        </div>
+      </fieldset>
     </form>
   </article>
 </div>
+
+{#if tab}
+  <LaunchPicker current={draft.target} initialTab={tab} onClose={() => tab = null}
+    onPick={choice => {
+      draft.target = choice.Target;
+      if (!draft.name.trim()) draft.name = choice.Name;
+      tab = null;
+    }} />
+{/if}
 
 <style>
   .studio-grid {
@@ -344,6 +400,7 @@
   }
 
   .item-card__title {
+    overflow-wrap: anywhere;
     font-size: var(--type-heading);
     font-weight: 600;
   }
@@ -371,13 +428,21 @@
     margin-top: 2px;
   }
 
+  .keycap { max-width: 100%; overflow: hidden; }
+  .capture { flex-wrap: wrap; height: auto; white-space: normal; overflow-wrap: anywhere; }
+  .action-form button, .form-actions button { min-height: 40px; }
   .action-form {
+    border: none;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
 
   .form-actions {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     gap: 8px;

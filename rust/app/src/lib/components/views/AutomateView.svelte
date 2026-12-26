@@ -1,6 +1,7 @@
 <script lang="ts">
   import { appStore } from "$lib/state/app.svelte";
   import { t } from "$lib/i18n/index.svelte";
+  import { runs, describe, runScene } from "$lib/state/scene-run.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import ViewTopBar from "$lib/components/shell/ViewTopBar.svelte";
   import ScenesSection from "$lib/components/studio/ScenesSection.svelte";
@@ -51,6 +52,19 @@
     {/snippet}
   </ViewTopBar>
 
+  {#if runs.last}
+    {const result = $derived(runs.last)}
+    <div class={["result", { "failed": !!result.reason }]} role="status">
+      <span>{describe(result)}</span>
+      {#if result.reason && result.completed !== null && result.completed < result.scene.Steps.length}
+        <button class="btn" disabled={runs.busy} onclick={() => runScene(result.scene, result.completed ?? 0)}>
+          {t("sceneEditor.retry")}
+        </button>
+      {/if}
+      <button class="btn btn--ghost" onclick={() => runs.last = null}>{t("common.close")}</button>
+    </div>
+  {/if}
+
   <div bind:this={scrollEl} class="automate-scroll">
     <div class="automate-content">
       {#if appStore.hostError}
@@ -78,6 +92,20 @@
 </section>
 
 <style>
+  .result {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    background: var(--bg-raised);
+    border-left: 3px solid var(--accent);
+    padding: 6px 16px;
+    max-height: 35%;
+    overflow: auto;
+  }
+  .result.failed { border-color: var(--ochre); }
+  .result span { flex: 1 1 18rem; overflow-wrap: anywhere; }
+  .result button { min-height: 40px; }
   .automate-view {
     flex: 1;
     min-height: 0;

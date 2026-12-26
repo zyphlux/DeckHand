@@ -448,11 +448,11 @@ class AppStore {
         err instanceof Error ? hostError(null, err.message) : t("errors.operationFailed")
       );
     }
+    if (reply.State) this.applyState(reply.State);
     if (!reply.Success) {
-      throw new Error(hostError(reply.Code, reply.Message));
-    }
-    if (reply.State) {
-      this.applyState(reply.State);
+      throw Object.assign(new Error(hostError(reply.Code, reply.Message)), {
+        code: reply.Code, value: reply.Value, detail: reply.Message,
+      });
     }
     return reply;
   }

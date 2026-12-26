@@ -21,6 +21,12 @@ fn qualified(target: &str) -> bool {
         _ => false,
     }
 }
+/// Non-filesystem picker choices use the same allow-list as launch tiles.
+pub fn picker_target(target: &str) -> bool {
+    (crate::command::apps_folder_id(target).is_some()
+        || target.to_ascii_lowercase().starts_with("ms-settings:"))
+        && crate::command::launch_target(target)
+}
 /// Check the target and shortcut policy without accessing the target.
 pub fn validate_action(a: &SavedAction) -> Result<()> {
     if !valid_id(&a.id) || !named(&a.name, 100) || !named(&a.target, 2048) {
@@ -38,6 +44,9 @@ pub fn validate_action(a: &SavedAction) -> Result<()> {
             && !rest.starts_with('/')
             && url::Url::parse(&a.target).is_ok()
     });
+    if picker_target(&a.target) {
+        return Ok(());
+    }
     if !web && !qualified(&a.target) {
         return Err(Invalid("请选择完整本地路径或 http/https 网址"));
     }
