@@ -48,6 +48,12 @@ npm run check            # Svelte / TypeScript type check
 
 C# reference app: build with `build.ps1`, start with `start.cmd`, verify with `scripts/verify.ps1`.
 
+### Installing and upgrading
+
+The installer recognises an existing DeckHand installation by its identifier, `com.deckhand.app`. When the installed version is older, it upgrades in place: one confirmation page, the same folder, no uninstall step. Your layout, scenes, settings, autostart and shortcuts are kept. DeckHand closes during the upgrade and starts again afterwards. Running the same version offers repair or uninstall, and an older installer can't replace a newer version.
+
+For a release, raise the version in `rust/app/src-tauri/tauri.conf.json` (the installer's version) and keep `rust/app/package.json` and `rust/app/src-tauri/Cargo.toml` in step. Never change `identifier` or `productName`, or installers stop recognising existing installations. The installer script is `rust/app/src-tauri/installer.nsi`, Tauri's template with the DeckHand upgrade changes marked; re-sync it when upgrading `@tauri-apps/cli`.
+
 ### Repository layout
 
 | Path | Contents |
@@ -139,6 +145,12 @@ npm run check            # Svelte / TypeScript 类型检查
 ```
 
 C# 参考版本：运行 `build.ps1` 构建，双击 `start.cmd` 启动，`scripts/verify.ps1` 验证。
+
+### 安装与升级
+
+安装程序通过标识 `com.deckhand.app` 识别已安装的 DeckHand。若已安装的版本较旧，会原地升级：只有一个确认页，沿用原文件夹，不先卸载。布局、场景、设置、开机启动和快捷方式都会保留。升级期间 DeckHand 会暂时关闭，完成后自动重新启动。运行相同版本的安装程序会提供修复或卸载；旧版本安装程序不能覆盖新版本。
+
+发布新版本时，提高 `rust/app/src-tauri/tauri.conf.json` 中的版本号（即安装程序版本），并同步 `rust/app/package.json` 与 `rust/app/src-tauri/Cargo.toml`。不要修改 `identifier` 或 `productName`，否则安装程序将无法识别已有安装。安装脚本为 `rust/app/src-tauri/installer.nsi`，基于 Tauri 模板并标注了 DeckHand 的升级改动；升级 `@tauri-apps/cli` 时需要同步该文件。
 
 ### 目录结构
 

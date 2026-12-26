@@ -36,8 +36,10 @@
           "English"
         ],
         "displayLanguageSelector": true,
-        "installerHooks": "hooks.nsh"
-      }
+        "installerHooks": "hooks.nsh",
+        "template": "installer.nsi"
+      },
+      "allowDowngrades": false
     },
     "useLocalToolsDir": true
   }
