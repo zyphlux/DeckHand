@@ -7,7 +7,7 @@
     pages: DeckPage[];
     activePageId: string;
     homePageId: string;
-    editing: boolean;
+    flyoutPageId?: string | null;
     dotsOnly?: boolean;
     onSelectPage: (id: string, dir: "next" | "prev" | null) => void;
     onAddPage?: () => void;
@@ -18,7 +18,7 @@
     pages,
     activePageId,
     homePageId,
-    editing,
+    flyoutPageId = null,
     dotsOnly = false,
     onSelectPage,
     onAddPage,
@@ -41,12 +41,27 @@
 
   const currentIndex = $derived(pages.findIndex((p) => p.Id === activePageId));
   const pageItems = $derived(
-    pages.map((page) => ({
-      page,
-      label: displayPageName(page.Name),
-      active: page.Id === activePageId,
-      isHome: page.Id === homePageId,
-    }))
+    pages.map((page) => {
+      const label = displayPageName(page.Name);
+      const isHome = page.Id === homePageId;
+      const isFlyout = Boolean(flyoutPageId && page.Id === flyoutPageId);
+      const accessibleLabel =
+        isHome && isFlyout
+          ? t("header.homeTraySuffix", { name: label })
+          : isHome
+            ? t("header.homeSuffix", { name: label })
+            : isFlyout
+              ? t("header.traySuffix", { name: label })
+              : label;
+      return {
+        page,
+        label,
+        accessibleLabel,
+        active: page.Id === activePageId,
+        isHome,
+        isFlyout,
+      };
+    })
   );
 
   function cancelLongPress(): void {
@@ -99,37 +114,70 @@
       cancelLongPress();
     }
   }
+
+  function handleOpenMenuButton(page: DeckPage, e: MouseEvent): void {
+    if (!onPageContextMenu) return;
+    e.stopPropagation();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    onPageContextMenu(page, rect.left, rect.bottom + 4);
+  }
 </script>
 
 <div class={["page-strip", { "is-dots-only": dotsOnly }]}>
   <nav class="page-tabs" aria-label={t("header.pagesAria")}>
-    {#each pageItems as { page, label, active, isHome } (page.Id)}
-      <button
-        type="button"
-        class={["page-tab", { "is-active": active }]}
-        aria-pressed={active}
-        aria-label={isHome ? t("header.homeSuffix", { name: label }) : label}
-        title={isHome ? t("header.homeSuffix", { name: label }) : label}
-        onclick={() => selectById(page.Id)}
-        oncontextmenu={(e) => handleTabContextMenu(page, e)}
-        onpointerdown={(e) => handleTabPointerDown(page, e)}
-        onpointermove={handleTabPointerMove}
-        onpointerup={cancelLongPress}
-        onpointercancel={cancelLongPress}
-      >
-        <span class="page-tab__dot" aria-hidden="true"></span>
-        <span class="page-tab__name">{label}</span>
-      </button>
+    {#each pageItems as { page, label, accessibleLabel, active, isHome, isFlyout } (page.Id)}
+      <div class={["page-tab-wrap", { "is-active": active }]}>
+        <button
+          type="button"
+          class={["page-tab", { "is-active": active }]}
+          aria-pressed={active}
+          aria-label={accessibleLabel}
+          title={accessibleLabel}
+          onclick={() => selectById(page.Id)}
+          oncontextmenu={(e) => handleTabContextMenu(page, e)}
+          onpointerdown={(e) => handleTabPointerDown(page, e)}
+          onpointermove={handleTabPointerMove}
+          onpointerup={cancelLongPress}
+          onpointercancel={cancelLongPress}
+        >
+          <span class="page-tab__dot" aria-hidden="true"></span>
+          {#if isHome}
+            <span class="page-tab__badge page-tab__badge--home" aria-hidden="true">
+              <Icon name="home" size="xs" />
+            </span>
+          {/if}
+          {#if isFlyout}
+            <span class="page-tab__badge page-tab__badge--tray" aria-hidden="true">
+              <Icon name="flyout" size="xs" />
+            </span>
+          {/if}
+          <span class="page-tab__name">{label}</span>
+        </button>
+
+        {#if active && onPageContextMenu}
+          <button
+            type="button"
+            class="page-tab__menu-btn"
+            title={t("pageMenu.openMenu", { name: label })}
+            aria-label={t("pageMenu.openMenu", { name: label })}
+            aria-haspopup="menu"
+            onclick={(e) => handleOpenMenuButton(page, e)}
+          >
+            <Icon name="more" size="xs" />
+          </button>
+        {/if}
+      </div>
     {/each}
   </nav>
 
-  {#if editing}
+  {#if onAddPage}
     <button
       type="button"
       class="header-icon-btn"
       title={t("header.newPage")}
       aria-label={t("header.newPage")}
-      onclick={() => onAddPage?.()}
+      disabled={pages.length >= 15}
+      onclick={() => onAddPage()}
     >
       <Icon name="plus" size="sm" />
     </button>
@@ -159,13 +207,25 @@
     display: none;
   }
 
+  .page-tab-wrap {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 6px;
+    flex-shrink: 0;
+    transition: background-color var(--dur-state) var(--ease-snap);
+  }
+
+  .page-tab-wrap.is-active {
+    background: var(--bg-raised);
+  }
+
   .page-tab {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 5px;
     height: 30px;
-    padding: 0 10px;
+    padding: 0 9px;
     border-radius: 6px;
     font-size: var(--type-caption);
     font-weight: 500;
@@ -179,13 +239,57 @@
       width var(--dur-state) var(--ease-snap);
   }
 
+  .page-tab-wrap.is-active .page-tab {
+    padding-right: 4px;
+    color: var(--text-primary);
+  }
+
   .page-tab:hover {
     color: var(--text-primary);
     background: var(--bg-hover);
   }
 
-  .page-tab.is-active {
-    background: var(--bg-raised);
+  .page-tab-wrap.is-active .page-tab:hover {
+    background: transparent;
+  }
+
+  .page-tab__badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.72;
+    flex-shrink: 0;
+  }
+
+  .page-tab__badge--home {
+    color: var(--accent);
+  }
+
+  .page-tab__badge--tray {
+    color: var(--violet);
+  }
+
+  .page-tab.is-active .page-tab__badge {
+    opacity: 1;
+  }
+
+  .page-tab__menu-btn {
+    width: 24px;
+    height: 24px;
+    margin-right: 3px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    transition:
+      background-color var(--dur-state) var(--ease-snap),
+      color var(--dur-state) var(--ease-snap);
+  }
+
+  .page-tab__menu-btn:hover {
+    background: var(--bg-hover);
     color: var(--text-primary);
   }
 
@@ -222,9 +326,18 @@
       color var(--dur-state) var(--ease-snap);
   }
 
-  .header-icon-btn:hover {
+  .header-icon-btn:hover:not(:disabled) {
     background: var(--bg-hover);
     color: var(--text-primary);
+  }
+
+  .header-icon-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .page-strip.is-dots-only .page-tab-wrap.is-active {
+    background: var(--bg-raised);
   }
 
   .page-strip.is-dots-only .page-tab {
@@ -241,18 +354,19 @@
     display: block;
   }
 
-  .page-strip.is-dots-only .page-tab__name {
+  .page-strip.is-dots-only .page-tab__name,
+  .page-strip.is-dots-only .page-tab__badge {
     display: none;
   }
 
   @media (max-width: 440px) {
+    .page-tab-wrap.is-active {
+      background: var(--bg-raised);
+    }
+
     .page-tab {
       padding: 0 6px;
       min-width: 24px;
-      background: transparent;
-    }
-
-    .page-tab.is-active {
       background: transparent;
     }
 
@@ -264,7 +378,8 @@
       display: block;
     }
 
-    .page-tab__name {
+    .page-tab__name,
+    .page-tab__badge {
       display: none;
     }
   }

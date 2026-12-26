@@ -8,7 +8,6 @@
     shortName,
   } from "$lib/deck/rules";
   import { displayPageName, t } from "$lib/i18n/index.svelte";
-  import { createInlineConfirm } from "$lib/ui/confirm.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -42,7 +41,6 @@
   }: Props = $props();
 
   let subPanel = $state<"none" | "target" | "move">("none");
-  const removeConfirm = createInlineConfirm();
 
   const resolvedAuto = $derived(kindAccent(widget.Kind));
   const currentAccent = $derived(widget.Accent || "auto");
@@ -245,21 +243,15 @@
 
   <button
     type="button"
-    class={["ctx-item", "ctx-item--danger", { "is-armed": removeConfirm.isArmed(widget.Id) }]}
+    class="ctx-item ctx-item--danger"
     role="menuitem"
     onclick={() => {
-      removeConfirm.trigger(widget.Id, () => {
-        onRemove();
-        onClose();
-      });
+      onRemove();
+      onClose();
     }}
   >
     <Icon name="trash" size="sm" />
-    <span>
-      {removeConfirm.isArmed(widget.Id)
-        ? t("contextMenu.confirmRemove")
-        : t("contextMenu.remove")}
-    </span>
+    <span>{t("contextMenu.remove")}</span>
   </button>
 </div>
 
@@ -318,11 +310,6 @@
 
   .ctx-item--danger:hover {
     background: var(--danger-tint);
-  }
-
-  .ctx-item--danger.is-armed {
-    background: var(--danger);
-    color: #FFFFFF;
   }
 
   .ctx-divider {

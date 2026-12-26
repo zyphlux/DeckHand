@@ -1,12 +1,12 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import {
     consumePendingEditTarget,
     PENDING_EDIT_STORAGE_KEY,
   } from "$lib/api/client";
-  import type { DeckPage, DeckProfile, DeckWidget } from "$lib/api/types";
+  import type { DeckPage, DeckWidget } from "$lib/api/types";
   import {
     canPlaceWidget,
-    cloneProfile,
     columnsOf,
     compactRepackPage,
     createFlyoutDraftPage,
@@ -15,15 +15,14 @@
     getKindLabel,
     moveWidgetToPage,
     newUuid,
-    normalizeLegacyAccents,
     orderedPages,
     removeWidget,
+    resizePageColumns,
     updateWidget,
-    validateDeck,
   } from "$lib/deck/rules";
-  import { displayPageName, formatTimeShort, hostError, t } from "$lib/i18n/index.svelte";
+  import type { ApplyOptions } from "$lib/deck/session.svelte";
+  import { displayPageName, formatTimeShort, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
-  import { createInlineConfirm } from "$lib/ui/confirm.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import ViewTopBar from "$lib/components/shell/ViewTopBar.svelte";
   import PageTabs from "$lib/components/PageTabs.svelte";
@@ -33,13 +32,13 @@
   import ControlContextMenu from "$lib/components/ControlContextMenu.svelte";
   import PageContextMenu from "$lib/components/PageContextMenu.svelte";
 
+  const session = appStore.deckSession;
+
   let editing = $state(false);
-  let draft = $state<DeckProfile | null>(null);
-  let initialDraftJson = $state("");
   let selectedWidgetId = $state<string | null>(null);
   let quickEditWidgetId = $state<string | null>(null);
   let sheetOpen = $state(false);
-  let saving = $state(false);
+  let undoMenuOpen = $state(false);
   let flipDir = $state<"next" | "prev" | null>(null);
   let flipSeq = $state(0);
   let now = $state(new Date());
@@ -47,11 +46,7 @@
   let controlMenu = $state<{ widgetId: string; x: number; y: number } | null>(null);
   let pageMenu = $state<{ pageId: string; x: number; y: number } | null>(null);
 
-  const discardConfirm = createInlineConfirm();
-  let quickSaveTimer: ReturnType<typeof setTimeout> | null = null;
-  let pendingQuickProfile: DeckProfile | null = null;
-
-  const activeProfile = $derived(editing && draft ? draft : appStore.deck);
+  const activeProfile = $derived(appStore.deck);
   const pages = $derived(activeProfile ? orderedPages(activeProfile) : []);
   const currentPage = $derived.by<DeckPage | null>(() => {
     if (!activeProfile) return null;
@@ -88,8 +83,26 @@
     menuPage ? pages.findIndex((p) => p.Id === menuPage.Id) : -1
   );
 
-  const draftDirty = $derived(
-    editing && draft !== null && JSON.stringify(draft) !== initialDraftJson
+  const saveStatusTooltip = $derived.by(() => {
+    if (session.status === "saving") return t("deck.saveStatusSaving");
+    if (session.status === "failed") {
+      return t("deck.saveStatusFailed", {
+        message: session.lastError ?? t("deck.saveFailed"),
+      });
+    }
+    return t("deck.saveStatusSaved");
+  });
+
+  const undoTooltip = $derived(
+    session.lastUndoLabel
+      ? `${t("deck.undoNamed", { label: session.lastUndoLabel })} (Ctrl+Z)`
+      : `${t("common.undo")} (Ctrl+Z)`
+  );
+
+  const redoTooltip = $derived(
+    session.lastRedoLabel
+      ? `${t("deck.redoNamed", { label: session.lastRedoLabel })} (Ctrl+Y)`
+      : `${t("common.redo")} (Ctrl+Y)`
   );
 
   const timeText = $derived(formatTimeShort(now));
@@ -97,26 +110,12 @@
     Boolean(currentPage?.Widgets.some((w) => w.Kind === "performance"))
   );
 
-  $effect(() => {
-    appStore.controlEditDirty = draftDirty;
-    return () => {
-      appStore.controlEditDirty = false;
-    };
-  });
-
-  // Clean up any pending debounced quick-save timer on unmount.
-  $effect(() => {
-    return () => {
-      if (quickSaveTimer !== null) {
-        clearTimeout(quickSaveTimer);
-        quickSaveTimer = null;
-      }
-      if (pendingQuickProfile) {
-        const toSave = pendingQuickProfile;
-        pendingQuickProfile = null;
-        void appStore.saveDeck(toSave);
-      }
-    };
+  // Flush any pending coalesced text edit on unmount so it still reaches the save queue.
+  onDestroy(() => {
+    session.flushPending();
+    if (editing) {
+      session.endEditSession();
+    }
   });
 
   // Handle ?edit=, cross-window flyout handoff, and in-app edit requests (from Settings).
@@ -196,25 +195,8 @@
     );
   }
 
-  function flushQuickSave(): void {
-    if (quickSaveTimer !== null) {
-      clearTimeout(quickSaveTimer);
-      quickSaveTimer = null;
-    }
-    if (pendingQuickProfile) {
-      const toSave = pendingQuickProfile;
-      pendingQuickProfile = null;
-      void appStore.saveDeck(toSave).catch((err) => {
-        appStore.showToast(
-          err instanceof Error ? hostError(null, err.message) : t("deck.saveFailed"),
-          true
-        );
-      });
-    }
-  }
-
   function closeInspectorSheet(): void {
-    flushQuickSave();
+    session.flushPending();
     sheetOpen = false;
     if (!editing) {
       quickEditWidgetId = null;
@@ -222,144 +204,143 @@
   }
 
   function enterEditMode(): void {
-    if (!appStore.deck) return;
-    flushQuickSave();
+    const profile = appStore.deck;
+    if (!profile) return;
     controlMenu = null;
     pageMenu = null;
+    undoMenuOpen = false;
     quickEditWidgetId = null;
-    discardConfirm.clear();
-
-    const next = normalizeLegacyAccents(appStore.deck);
-    draft = next;
-    initialDraftJson = JSON.stringify(next);
-    editing = true;
     sheetOpen = false;
+
+    if (!editing) {
+      session.beginEditSession();
+    }
+    editing = true;
     const page =
-      next.Pages.find((p) => p.Id === appStore.activePageId) ??
-      next.Pages.find((p) => p.Id === next.HomePageId) ??
-      next.Pages[0];
+      profile.Pages.find((p) => p.Id === appStore.activePageId) ??
+      profile.Pages.find((p) => p.Id === profile.HomePageId) ??
+      profile.Pages[0];
     selectedWidgetId = page?.Widgets[0]?.Id ?? null;
   }
 
   function enterEditWithTarget(editParam: string): void {
-    if (!appStore.deck) return;
-    flushQuickSave();
+    const profile = appStore.deck;
+    if (!profile) return;
     controlMenu = null;
     pageMenu = null;
+    undoMenuOpen = false;
     quickEditWidgetId = null;
-    discardConfirm.clear();
+    sheetOpen = false;
 
     if (editParam === "flyout") {
-      const base = editing && draft ? cloneProfile(draft) : normalizeLegacyAccents(appStore.deck);
-      if (base.FlyoutPageId && base.Pages.some((p) => p.Id === base.FlyoutPageId)) {
-        if (!editing) initialDraftJson = JSON.stringify(base);
-        draft = base;
+      if (profile.FlyoutPageId && profile.Pages.some((p) => p.Id === profile.FlyoutPageId)) {
+        if (!editing) session.beginEditSession();
         editing = true;
-        sheetOpen = false;
-        appStore.setActivePage(base.FlyoutPageId);
-        const page = base.Pages.find((p) => p.Id === base.FlyoutPageId);
+        appStore.setActivePage(profile.FlyoutPageId);
+        const page = profile.Pages.find((p) => p.Id === profile.FlyoutPageId);
         selectedWidgetId = page?.Widgets[0]?.Id ?? null;
         return;
       }
-      if (base.Pages.length >= 15) {
-        appStore.showToast(t("validation.deckMeta"), true);
-        if (!editing) enterEditMode();
+
+      if (!editing) session.beginEditSession();
+
+      let createdId = "";
+      const res = session.apply(t("deck.opCreateTray"), (base) => {
+        if (base.Pages.length >= 15) {
+          throw new Error(t("validation.deckMeta"));
+        }
+        const trayPage = createFlyoutDraftPage(base);
+        createdId = trayPage.Id;
+        base.Pages.push(trayPage);
+        base.FlyoutPageId = trayPage.Id;
+      });
+      if (!res.ok) {
+        appStore.showToast(res.error ?? t("validation.deckMeta"), true);
+        editing = true;
         return;
       }
-      const beforeJson = JSON.stringify(base);
-      const trayPage = createFlyoutDraftPage(base);
-      base.Pages.push(trayPage);
-      base.FlyoutPageId = trayPage.Id;
-      if (!editing) initialDraftJson = beforeJson;
-      draft = base;
+
+      const tray = res.profile.Pages.find((p) => p.Id === createdId);
       editing = true;
-      sheetOpen = false;
-      appStore.setActivePage(trayPage.Id);
-      selectedWidgetId = trayPage.Widgets[0]?.Id ?? null;
-      return;
-    }
-
-    if (editing && draft) {
-      if (editParam !== "1" && draft.Pages.some((p) => p.Id === editParam)) {
-        appStore.setActivePage(editParam);
-        const page = draft.Pages.find((p) => p.Id === editParam);
-        selectedWidgetId = page?.Widgets[0]?.Id ?? null;
-        sheetOpen = false;
+      if (tray) {
+        appStore.setActivePage(tray.Id);
+        selectedWidgetId = tray.Widgets[0]?.Id ?? null;
       }
       return;
     }
 
-    if (editParam !== "1" && appStore.deck.Pages.some((p) => p.Id === editParam)) {
+    if (editParam !== "1" && profile.Pages.some((p) => p.Id === editParam)) {
       appStore.setActivePage(editParam);
     }
     enterEditMode();
   }
 
-  function cancelEditImmediate(): void {
-    discardConfirm.clear();
-    draft = null;
-    initialDraftJson = "";
+  function exitEditMode(): void {
+    session.endEditSession();
     editing = false;
     selectedWidgetId = null;
     sheetOpen = false;
     controlMenu = null;
     pageMenu = null;
-    if (appStore.deck && !appStore.deck.Pages.some((p) => p.Id === appStore.activePageId)) {
-      appStore.setActivePage(appStore.deck.HomePageId);
-    }
-    appStore.showToast(t("deck.editCanceled"));
+    undoMenuOpen = false;
   }
 
-  function requestCancelEdit(): void {
-    if (!editing) return;
-    if (!draftDirty) {
-      cancelEditImmediate();
+  function handleUndo(): void {
+    undoMenuOpen = false;
+    if (!session.canUndo) return;
+    const res = session.undo();
+    if (!res.ok && res.error) {
+      appStore.showToast(res.error, true);
       return;
     }
-    const confirmed = discardConfirm.trigger("discard-edit", () => cancelEditImmediate());
-    if (!confirmed) {
-      appStore.showToast(t("header.discardHint"));
-    }
+    appStore.showToast(t("deck.undone"));
   }
 
-  async function saveEditMode(): Promise<void> {
-    if (!draft || saving) return;
-    const err = validateDeck(draft);
-    if (err) {
-      appStore.showToast(err, true);
+  /** Undo action for a toast: reverts only the operation that raised the toast. */
+  function undoToastFor(id: number | null): () => void {
+    return () => {
+      if (id === null) return;
+      const res = session.undoIfLatest(id);
+      if (!res.ok) {
+        if (res.error) appStore.showToast(res.error, true);
+        return;
+      }
+      appStore.showToast(t("deck.undone"));
+    };
+  }
+
+  function handleRedo(): void {
+    undoMenuOpen = false;
+    if (!session.canRedo) return;
+    const res = session.redo();
+    if (!res.ok && res.error) {
+      appStore.showToast(res.error, true);
       return;
     }
-    saving = true;
-    try {
-      await appStore.saveDeck(draft);
-      discardConfirm.clear();
-      draft = null;
-      initialDraftJson = "";
-      editing = false;
-      selectedWidgetId = null;
-      sheetOpen = false;
-      controlMenu = null;
-      pageMenu = null;
-      appStore.showToast(t("deck.saved"));
-    } catch (e) {
-      appStore.showToast(
-        e instanceof Error ? hostError(null, e.message) : t("deck.saveFailed"),
-        true
-      );
-    } finally {
-      saving = false;
+    appStore.showToast(t("deck.redone"));
+  }
+
+  function handleRevertEditSession(): void {
+    undoMenuOpen = false;
+    if (!session.hasEditSessionChanges) return;
+    const res = session.revertEditSession(t("deck.revertEditSession"));
+    if (!res.ok) {
+      appStore.showToast(res.error, true);
+      return;
     }
+    appStore.showToast(t("deck.revertedEditSession"));
   }
 
   function handleSelectPage(id: string, dir: "next" | "prev" | null): void {
-    flushQuickSave();
+    session.flushPending();
     appStore.setActivePage(id);
     flipDir = dir;
     flipSeq += 1;
     controlMenu = null;
     pageMenu = null;
-    if (editing && draft) {
-      const nextPage = draft.Pages.find((p) => p.Id === id);
+    undoMenuOpen = false;
+    if (editing && activeProfile) {
+      const nextPage = activeProfile.Pages.find((p) => p.Id === id);
       selectedWidgetId = nextPage?.Widgets[0]?.Id ?? null;
       sheetOpen = false;
     } else {
@@ -383,6 +364,11 @@
 
   function handleKeyDown(e: KeyboardEvent): void {
     if (e.key === "Escape") {
+      if (undoMenuOpen) {
+        e.preventDefault();
+        undoMenuOpen = false;
+        return;
+      }
       if (controlMenu) {
         e.preventDefault();
         controlMenu = null;
@@ -400,7 +386,7 @@
       }
       if (editing) {
         e.preventDefault();
-        requestCancelEdit();
+        exitEditMode();
       }
       return;
     }
@@ -411,7 +397,28 @@
       return;
     }
 
-    if (isEditableTarget(e.target) || controlMenu || pageMenu) return;
+    if (isEditableTarget(e.target)) return;
+
+    // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y work in Control in both normal and layout modes.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        if (session.canUndo) {
+          e.preventDefault();
+          handleUndo();
+        }
+        return;
+      }
+      if ((key === "z" && e.shiftKey) || (key === "y" && !e.shiftKey)) {
+        if (session.canRedo) {
+          e.preventDefault();
+          handleRedo();
+        }
+        return;
+      }
+    }
+
+    if (controlMenu || pageMenu || undoMenuOpen) return;
 
     if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
       if (e.key === "e" || e.key === "E") {
@@ -445,62 +452,27 @@
     sheetOpen = true;
   }
 
-  /** Commit a profile mutation either to the edit draft or immediately to appStore. */
-  function commitProfileChange(
-    nextProfile: DeckProfile,
-    opts?: { debounce?: boolean; toast?: string }
-  ): void {
-    if (editing) {
-      draft = nextProfile;
-      if (opts?.toast) appStore.showToast(opts.toast);
-      return;
-    }
-    // Optimistically reflect in appStore.deck and save.
-    appStore.deck = nextProfile;
-    if (opts?.debounce) {
-      pendingQuickProfile = nextProfile;
-      if (quickSaveTimer !== null) clearTimeout(quickSaveTimer);
-      quickSaveTimer = setTimeout(() => {
-        quickSaveTimer = null;
-        const toSave = pendingQuickProfile;
-        pendingQuickProfile = null;
-        if (toSave) {
-          void appStore.saveDeck(toSave).catch((err) => {
-            appStore.showToast(
-              err instanceof Error ? hostError(null, err.message) : t("deck.saveFailed"),
-              true
-            );
-          });
+  function handleUpdateWidget(
+    nextWidget: DeckWidget,
+    opts?: ApplyOptions,
+    label?: string
+  ): string | null {
+    if (!currentPage) return t("deck.notLoaded");
+    const pageId = currentPage.Id;
+    const res = session.apply(
+      label ?? t("deck.opUpdateWidget"),
+      (base) => {
+        const updated = updateWidget(base, pageId, nextWidget);
+        if (updated.error || !updated.profile) {
+          throw new Error(updated.error ?? t("deck.invalidPosition"));
         }
-      }, 260);
-    } else {
-      pendingQuickProfile = null;
-      if (quickSaveTimer !== null) {
-        clearTimeout(quickSaveTimer);
-        quickSaveTimer = null;
-      }
-      void appStore
-        .saveDeck(nextProfile)
-        .then(() => {
-          if (opts?.toast) appStore.showToast(opts.toast);
-        })
-        .catch((err) => {
-          appStore.showToast(
-            err instanceof Error ? hostError(null, err.message) : t("deck.saveFailed"),
-            true
-          );
-        });
+        return updated.profile;
+      },
+      opts
+    );
+    if (!res.ok) {
+      return res.error;
     }
-  }
-
-  function handleUpdateWidget(nextWidget: DeckWidget): string | null {
-    const base = activeProfile;
-    if (!base || !currentPage) return t("deck.notEditing");
-    const res = updateWidget(normalizeLegacyAccents(base), currentPage.Id, nextWidget);
-    if (res.error || !res.profile) {
-      return res.error ?? t("deck.invalidPosition");
-    }
-    commitProfileChange(res.profile, { debounce: !editing });
     if (editing) {
       selectedWidgetId = nextWidget.Id;
     } else {
@@ -510,76 +482,94 @@
   }
 
   function handleRemoveWidget(widgetId: string): void {
-    const base = activeProfile;
-    if (!base || !currentPage) return;
-    const res = removeWidget(normalizeLegacyAccents(base), currentPage.Id, widgetId);
-    if (res.error || !res.profile) {
-      appStore.showToast(res.error ?? t("deck.removeFailed"), true);
+    if (!currentPage) return;
+    const pageId = currentPage.Id;
+    const res = session.apply(t("deck.opRemoveWidget"), (base) => {
+      const updated = removeWidget(base, pageId, widgetId);
+      if (updated.error || !updated.profile) {
+        throw new Error(updated.error ?? t("deck.removeFailed"));
+      }
+      return updated.profile;
+    });
+    if (!res.ok) {
+      appStore.showToast(res.error || t("deck.removeFailed"), true);
       return;
     }
-    commitProfileChange(res.profile, { toast: t("deck.removed") });
     if (editing) {
-      const updatedPage = res.profile.Pages.find((p) => p.Id === currentPage.Id);
+      const updatedPage = res.profile.Pages.find((p) => p.Id === pageId);
       selectedWidgetId = updatedPage?.Widgets[0]?.Id ?? null;
     } else {
       quickEditWidgetId = null;
     }
     sheetOpen = false;
+    const removedUndoId = session.latestUndoId;
+    appStore.showToast(t("deck.removed"), {
+      durationMs: 6000,
+      action: {
+        label: t("common.undo"),
+        onClick: undoToastFor(removedUndoId),
+      },
+    });
   }
 
   function handleContextChangeAccent(widget: DeckWidget, accent: string): void {
-    const base = activeProfile;
-    if (!base || !currentPage) return;
-    const res = updateWidget(normalizeLegacyAccents(base), currentPage.Id, {
-      ...widget,
-      Accent: accent,
+    if (!currentPage) return;
+    const pageId = currentPage.Id;
+    const res = session.apply(t("deck.opChangeColor"), (base) => {
+      const updated = updateWidget(base, pageId, { ...widget, Accent: accent });
+      if (updated.error || !updated.profile) {
+        throw new Error(updated.error ?? t("errors.operationFailed"));
+      }
+      return updated.profile;
     });
-    if (res.error || !res.profile) {
-      appStore.showToast(res.error ?? t("errors.operationFailed"), true);
+    if (!res.ok) {
+      appStore.showToast(res.error || t("errors.operationFailed"), true);
       return;
     }
-    commitProfileChange(res.profile, { toast: t("contextMenu.colorUpdated") });
+    appStore.showToast(t("contextMenu.colorUpdated"));
   }
 
   function handleContextChangeTarget(widget: DeckWidget, targetId: string): void {
-    const base = activeProfile;
-    if (!base || !currentPage) return;
-    const res = updateWidget(normalizeLegacyAccents(base), currentPage.Id, {
-      ...widget,
-      Target: targetId,
+    if (!currentPage) return;
+    const pageId = currentPage.Id;
+    const res = session.apply(t("deck.opChangeTarget"), (base) => {
+      const updated = updateWidget(base, pageId, { ...widget, Target: targetId });
+      if (updated.error || !updated.profile) {
+        throw new Error(updated.error ?? t("errors.operationFailed"));
+      }
+      return updated.profile;
     });
-    if (res.error || !res.profile) {
-      appStore.showToast(res.error ?? t("errors.operationFailed"), true);
+    if (!res.ok) {
+      appStore.showToast(res.error || t("errors.operationFailed"), true);
       return;
     }
-    commitProfileChange(res.profile, { toast: t("contextMenu.targetUpdated") });
+    appStore.showToast(t("contextMenu.targetUpdated"));
   }
 
   function handleContextMoveToPage(widget: DeckWidget, targetPageId: string): void {
-    const base = activeProfile;
-    if (!base || !currentPage) return;
-    const targetPage = base.Pages.find((p) => p.Id === targetPageId);
+    if (!activeProfile || !currentPage) return;
+    const pageId = currentPage.Id;
+    const targetPage = activeProfile.Pages.find((p) => p.Id === targetPageId);
     const targetName = targetPage ? displayPageName(targetPage.Name) : "";
-    const res = moveWidgetToPage(
-      normalizeLegacyAccents(base),
-      currentPage.Id,
-      targetPageId,
-      widget.Id
-    );
-    if (res.error || !res.profile) {
-      appStore.showToast(
-        targetName ? t("contextMenu.noSpaceTargetPage", { page: targetName }) : t("deck.noSpace"),
-        true
-      );
+
+    const res = session.apply(t("deck.opMoveToPage"), (base) => {
+      const updated = moveWidgetToPage(base, pageId, targetPageId, widget.Id);
+      if (updated.error || !updated.profile) {
+        throw new Error(
+          targetName ? t("contextMenu.noSpaceTargetPage", { page: targetName }) : t("deck.noSpace")
+        );
+      }
+      return updated.profile;
+    });
+    if (!res.ok) {
+      appStore.showToast(res.error || t("deck.noSpace"), true);
       return;
     }
-    commitProfileChange(res.profile, {
-      toast: t("contextMenu.movedToPage", { page: targetName }),
-    });
     if (editing && selectedWidgetId === widget.Id) {
-      const updatedPage = res.profile.Pages.find((p) => p.Id === currentPage.Id);
+      const updatedPage = res.profile.Pages.find((p) => p.Id === pageId);
       selectedWidgetId = updatedPage?.Widgets[0]?.Id ?? null;
     }
+    appStore.showToast(t("contextMenu.movedToPage", { page: targetName }));
   }
 
   function buildDefaultWidget(
@@ -640,198 +630,220 @@
   }
 
   function addWidgetOfKind(kind: string, dropCol?: number, dropRow?: number): void {
-    if (!draft || !currentPage) return;
-    const cols = columnsOf(draft, currentPage);
-    const { width, height } = defaultSizeForKind(kind, cols);
+    if (!currentPage) return;
+    const pageId = currentPage.Id;
+    let createdWidgetId = "";
 
-    let placement: { X: number; Y: number } | null = null;
-    if (dropCol !== undefined && dropRow !== undefined) {
-      const clampedX = Math.max(0, Math.min(cols - width, dropCol));
-      const clampedY = Math.max(0, dropRow);
-      if (
-        canPlaceWidget(currentPage, cols, {
-          X: clampedX,
-          Y: clampedY,
-          Width: width,
-          Height: height,
-        })
-      ) {
-        placement = { X: clampedX, Y: clampedY };
+    const res = session.apply(t("deck.opAddWidget"), (base) => {
+      const page = base.Pages.find((p) => p.Id === pageId);
+      if (!page) throw new Error(t("validation.missingPage"));
+      const cols = columnsOf(base, page);
+      const { width, height } = defaultSizeForKind(kind, cols);
+
+      let placement: { X: number; Y: number } | null = null;
+      if (dropCol !== undefined && dropRow !== undefined) {
+        const clampedX = Math.max(0, Math.min(cols - width, dropCol));
+        const clampedY = Math.max(0, dropRow);
+        if (
+          canPlaceWidget(page, cols, {
+            X: clampedX,
+            Y: clampedY,
+            Width: width,
+            Height: height,
+          })
+        ) {
+          placement = { X: clampedX, Y: clampedY };
+        }
       }
-    }
-    if (!placement) {
-      placement = findSpace(currentPage, cols, width, height);
-    }
-    if (!placement) {
-      appStore.showToast(t("deck.noSpace"), true);
-      return;
-    }
+      if (!placement) {
+        placement = findSpace(page, cols, width, height);
+      }
+      if (!placement) {
+        throw new Error(t("deck.noSpace"));
+      }
 
-    const widget = buildDefaultWidget(kind, placement.X, placement.Y, width, height);
-    const res = updateWidget(draft, currentPage.Id, widget);
-    if (res.error || !res.profile) {
-      appStore.showToast(res.error ?? t("deck.addFailed"), true);
+      const widget = buildDefaultWidget(kind, placement.X, placement.Y, width, height);
+      createdWidgetId = widget.Id;
+      const updated = updateWidget(base, pageId, widget);
+      if (updated.error || !updated.profile) {
+        throw new Error(updated.error ?? t("deck.addFailed"));
+      }
+      return updated.profile;
+    });
+
+    if (!res.ok) {
+      appStore.showToast(res.error || t("deck.addFailed"), true);
       return;
     }
-    draft = res.profile;
-    selectedWidgetId = widget.Id;
+    if (createdWidgetId) {
+      selectedWidgetId = createdWidgetId;
+    }
     appStore.showToast(t("deck.added", { name: getKindLabel(kind) }));
   }
 
   function handleCompactRepack(): void {
-    if (!draft || !currentPage) return;
-    const cols = columnsOf(draft, currentPage);
-    const res = compactRepackPage(currentPage, cols);
-    if (res.error || !res.page) {
-      appStore.showToast(res.error ?? t("deck.compactFailed"), true);
+    if (!currentPage) return;
+    const pageId = currentPage.Id;
+    const res = session.apply(t("deck.opCompact"), (base) => {
+      const idx = base.Pages.findIndex((p) => p.Id === pageId);
+      if (idx < 0) throw new Error(t("validation.missingPage"));
+      const cols = columnsOf(base, base.Pages[idx]);
+      const packed = compactRepackPage(base.Pages[idx], cols);
+      if (packed.error || !packed.page) {
+        throw new Error(packed.error ?? t("deck.compactFailed"));
+      }
+      base.Pages[idx] = packed.page;
+    });
+    if (!res.ok) {
+      appStore.showToast(res.error || t("deck.compactFailed"), true);
       return;
     }
-    const next = cloneProfile(draft);
-    const idx = next.Pages.findIndex((p) => p.Id === currentPage.Id);
-    if (idx < 0) return;
-    next.Pages[idx] = res.page;
-    const err = validateDeck(next);
-    if (err) {
-      appStore.showToast(err, true);
-      return;
-    }
-    draft = next;
     appStore.showToast(t("deck.compacted"));
   }
 
   function handleAddPage(): void {
-    if (!draft) return;
-    const nextPos =
-      draft.Pages.length > 0 ? Math.max(...draft.Pages.map((p) => p.Position)) + 1 : 0;
-    const newPage: DeckPage = {
-      Id: newUuid(),
-      Name: t("deck.defaultPageName", { n: draft.Pages.length + 1 }),
-      Position: nextPos,
-      Columns: 4,
-      Widgets: [],
-    };
-    const next: DeckProfile = {
-      ...cloneProfile(draft),
-      Pages: [...cloneProfile(draft).Pages, newPage],
-    };
-    const err = validateDeck(next);
-    if (err) {
-      appStore.showToast(err, true);
+    if (!activeProfile) return;
+    let newPageId = "";
+    const res = session.apply(t("deck.opAddPage"), (base) => {
+      const usedPositions = new Set(base.Pages.map((p) => p.Position));
+      let nextPos =
+        base.Pages.length > 0 ? Math.max(...base.Pages.map((p) => p.Position)) + 1 : 0;
+      if (nextPos > 99 || usedPositions.has(nextPos)) {
+        nextPos = 0;
+        while (usedPositions.has(nextPos) && nextPos < 99) {
+          nextPos += 1;
+        }
+      }
+      const newPage: DeckPage = {
+        Id: newUuid(),
+        Name: t("deck.defaultPageName", { n: base.Pages.length + 1 }),
+        Position: nextPos,
+        Columns: 4,
+        Widgets: [],
+      };
+      newPageId = newPage.Id;
+      base.Pages.push(newPage);
+    });
+    if (!res.ok) {
+      appStore.showToast(res.error, true);
       return;
     }
-    draft = next;
-    appStore.setActivePage(newPage.Id);
+    appStore.setActivePage(newPageId);
     selectedWidgetId = null;
     appStore.showToast(t("deck.pageAdded"));
   }
 
-  // Page context menu mutations (work in both normal and edit modes)
+  // Page operations work identically in both normal and layout modes.
   function handleRenamePage(pageId: string, name: string): string | null {
-    const base = activeProfile;
-    if (!base) return t("deck.notLoaded");
-    const next = cloneProfile(normalizeLegacyAccents(base));
-    const target = next.Pages.find((p) => p.Id === pageId);
-    if (!target) return t("validation.missingPage");
-    target.Name = name;
-    const err = validateDeck(next);
-    if (err) return err;
-    commitProfileChange(next, { toast: t("deck.pageUpdated") });
+    const res = session.apply(t("deck.opRenamePage"), (base) => {
+      const target = base.Pages.find((p) => p.Id === pageId);
+      if (!target) throw new Error(t("validation.missingPage"));
+      target.Name = name;
+    });
+    if (!res.ok) return res.error;
+    appStore.showToast(t("deck.pageUpdated"));
     return null;
   }
 
   function handleSetPageColumns(pageId: string, cols: number): string | null {
-    const base = activeProfile;
-    if (!base) return t("deck.notLoaded");
-    const next = cloneProfile(normalizeLegacyAccents(base));
-    const target = next.Pages.find((p) => p.Id === pageId);
-    if (!target) return t("validation.missingPage");
-    target.Columns = cols;
-    const err = validateDeck(next);
-    if (err) return err;
-    commitProfileChange(next, { toast: t("deck.pageUpdated") });
+    const res = session.apply(t("deck.opSetColumns"), (base) => {
+      const idx = base.Pages.findIndex((p) => p.Id === pageId);
+      if (idx < 0) throw new Error(t("validation.missingPage"));
+      const resized = resizePageColumns(base.Pages[idx], cols);
+      if (resized.error || !resized.page) {
+        throw new Error(resized.error ?? t("validation.pageCols", { min: 2, max: 8 }));
+      }
+      base.Pages[idx] = resized.page;
+    });
+    if (!res.ok) return res.error;
+    appStore.showToast(t("deck.pageUpdated"));
     return null;
   }
 
   function handleReorderPage(pageId: string, delta: -1 | 1): void {
-    const base = activeProfile;
-    if (!base) return;
-    const ordered = orderedPages(base);
-    const idx = ordered.findIndex((p) => p.Id === pageId);
-    const targetIdx = idx + delta;
-    if (idx < 0 || targetIdx < 0 || targetIdx >= ordered.length) return;
+    const res = session.apply(t("deck.opReorderPage"), (base) => {
+      const ordered = orderedPages(base);
+      const idx = ordered.findIndex((p) => p.Id === pageId);
+      const targetIdx = idx + delta;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= ordered.length) return;
 
-    const next = cloneProfile(normalizeLegacyAccents(base));
-    const orderedIds = ordered.map((p) => p.Id);
-    const [moved] = orderedIds.splice(idx, 1);
-    orderedIds.splice(targetIdx, 0, moved);
+      const orderedIds = ordered.map((p) => p.Id);
+      const [moved] = orderedIds.splice(idx, 1);
+      orderedIds.splice(targetIdx, 0, moved);
 
-    for (let i = 0; i < orderedIds.length; i++) {
-      const p = next.Pages.find((item) => item.Id === orderedIds[i]);
-      if (p) p.Position = i;
+      for (let i = 0; i < orderedIds.length; i++) {
+        const p = base.Pages.find((item) => item.Id === orderedIds[i]);
+        if (p) p.Position = i;
+      }
+    });
+    if (!res.ok) {
+      appStore.showToast(res.error, true);
     }
-
-    const err = validateDeck(next);
-    if (err) {
-      appStore.showToast(err, true);
-      return;
-    }
-    commitProfileChange(next);
   }
 
   function handleSetHomePage(pageId: string): void {
-    const base = activeProfile;
-    if (!base || base.HomePageId === pageId) return;
-    const next = cloneProfile(normalizeLegacyAccents(base));
-    next.HomePageId = pageId;
-    const err = validateDeck(next);
-    if (err) {
-      appStore.showToast(err, true);
+    if (!activeProfile || activeProfile.HomePageId === pageId) return;
+    const res = session.apply(t("deck.opSetHome"), (base) => {
+      base.HomePageId = pageId;
+    });
+    if (!res.ok) {
+      appStore.showToast(res.error, true);
       return;
     }
-    commitProfileChange(next, { toast: t("deck.pageUpdated") });
+    appStore.showToast(t("deck.pageUpdated"));
   }
 
   function handleToggleFlyoutPage(pageId: string): void {
-    const base = activeProfile;
-    if (!base) return;
-    const next = cloneProfile(normalizeLegacyAccents(base));
-    if (next.FlyoutPageId === pageId) {
-      delete next.FlyoutPageId;
-    } else {
-      next.FlyoutPageId = pageId;
-    }
-    const err = validateDeck(next);
-    if (err) {
-      appStore.showToast(err, true);
+    const res = session.apply(t("deck.opSetTray"), (base) => {
+      if (base.FlyoutPageId === pageId) {
+        delete base.FlyoutPageId;
+      } else {
+        base.FlyoutPageId = pageId;
+      }
+    });
+    if (!res.ok) {
+      appStore.showToast(res.error, true);
       return;
     }
-    commitProfileChange(next, { toast: t("settings.trayUpdated") });
+    appStore.showToast(t("settings.trayUpdated"));
   }
 
   function handleDeletePage(pageId: string): void {
-    const base = activeProfile;
-    if (!base || base.Pages.length <= 1) return;
-    const next = cloneProfile(normalizeLegacyAccents(base));
-    const remaining = next.Pages.filter((p) => p.Id !== pageId).sort(
-      (a, b) => a.Position - b.Position
-    );
-    next.Pages = remaining;
-    if (next.HomePageId === pageId) {
-      next.HomePageId = remaining[0].Id;
-    }
-    if (next.FlyoutPageId === pageId) {
-      delete next.FlyoutPageId;
-    }
-    const err = validateDeck(next);
-    if (err) {
-      appStore.showToast(err, true);
+    if (!activeProfile || activeProfile.Pages.length <= 1) return;
+    const res = session.apply(t("deck.opDeletePage"), (base) => {
+      if (base.Pages.length <= 1) {
+        throw new Error(t("validation.deckMeta"));
+      }
+      const remaining = base.Pages.filter((p) => p.Id !== pageId).sort(
+        (a, b) => a.Position - b.Position
+      );
+      base.Pages = remaining;
+      if (base.HomePageId === pageId) {
+        base.HomePageId = remaining[0].Id;
+      }
+      if (base.FlyoutPageId === pageId) {
+        delete base.FlyoutPageId;
+      }
+    });
+    if (!res.ok) {
+      appStore.showToast(res.error, true);
       return;
     }
-    commitProfileChange(next, { toast: t("deck.pageDeleted") });
     if (appStore.activePageId === pageId) {
-      appStore.setActivePage(remaining[0].Id);
-      selectedWidgetId = remaining[0].Widgets[0]?.Id ?? null;
+      const nextPage = orderedPages(res.profile)[0];
+      if (nextPage) {
+        appStore.setActivePage(nextPage.Id);
+        selectedWidgetId = nextPage.Widgets[0]?.Id ?? null;
+      }
     }
+    const deletedUndoId = session.latestUndoId;
+    appStore.showToast(t("deck.pageDeleted"), {
+      durationMs: 6000,
+      action: {
+        label: t("common.undo"),
+        onClick: undoToastFor(deletedUndoId),
+      },
+    });
   }
 </script>
 
@@ -845,11 +857,12 @@
           {pages}
           activePageId={currentPage?.Id ?? ""}
           homePageId={activeProfile?.HomePageId ?? ""}
-          {editing}
+          flyoutPageId={activeProfile?.FlyoutPageId ?? null}
           onSelectPage={handleSelectPage}
           onAddPage={handleAddPage}
           onPageContextMenu={(page, x, y) => {
             controlMenu = null;
+            undoMenuOpen = false;
             pageMenu = { pageId: page.Id, x, y };
           }}
         />
@@ -858,6 +871,30 @@
 
     {#snippet actions()}
       {#if !editing}
+        {#if session.status !== "idle"}
+          <button
+            type="button"
+            class="save-indicator"
+            title={saveStatusTooltip}
+            aria-label={saveStatusTooltip}
+            disabled={session.status !== "failed"}
+            onclick={() => {
+              if (session.status === "failed") void session.retry();
+            }}
+          >
+            <span
+              class={[
+                "save-dot",
+                {
+                  "is-saving": session.status === "saving",
+                  "is-failed": session.status === "failed",
+                },
+              ]}
+              aria-hidden="true"
+            ></span>
+          </button>
+        {/if}
+
         <span class="header-time tabular" aria-label={t("header.currentTime")}>{timeText}</span>
 
         <button
@@ -871,6 +908,103 @@
           <Icon name="edit" size="sm" />
         </button>
       {:else}
+        <button
+          type="button"
+          class="save-indicator"
+          title={saveStatusTooltip}
+          aria-label={saveStatusTooltip}
+          disabled={session.status !== "failed"}
+          onclick={() => {
+            if (session.status === "failed") void session.retry();
+          }}
+        >
+          <span
+            class={[
+              "save-dot",
+              {
+                "is-saving": session.status === "saving",
+                "is-failed": session.status === "failed",
+              },
+            ]}
+            aria-hidden="true"
+          ></span>
+        </button>
+
+        <div class="history-group">
+          <button
+            type="button"
+            class="history-btn"
+            title={undoTooltip}
+            aria-label={undoTooltip}
+            disabled={!session.canUndo}
+            onclick={handleUndo}
+          >
+            <Icon name="undo" size="sm" />
+          </button>
+
+          <button
+            type="button"
+            class={["history-btn", "history-btn--menu", { "is-active": undoMenuOpen }]}
+            title={t("deck.undoMenu")}
+            aria-label={t("deck.undoMenu")}
+            aria-haspopup="menu"
+            aria-expanded={undoMenuOpen}
+            onclick={() => (undoMenuOpen = !undoMenuOpen)}
+          >
+            <Icon name="chevron-down" size="xs" />
+          </button>
+
+          <button
+            type="button"
+            class="history-btn"
+            title={redoTooltip}
+            aria-label={redoTooltip}
+            disabled={!session.canRedo}
+            onclick={handleRedo}
+          >
+            <Icon name="redo" size="sm" />
+          </button>
+
+          {#if undoMenuOpen}
+            <button
+              type="button"
+              class="undo-menu-backdrop"
+              aria-label={t("header.closeMenu")}
+              onclick={() => (undoMenuOpen = false)}
+            ></button>
+
+            <div class="undo-menu" role="menu" aria-label={t("deck.undoMenu")}>
+              {#if session.canUndo}
+                <button
+                  type="button"
+                  class="undo-menu__item"
+                  role="menuitem"
+                  onclick={handleUndo}
+                >
+                  <Icon name="undo" size="xs" />
+                  <span>
+                    {session.lastUndoLabel
+                      ? t("deck.undoNamed", { label: session.lastUndoLabel })
+                      : t("common.undo")}
+                  </span>
+                </button>
+                <div class="undo-menu__divider" role="separator"></div>
+              {/if}
+
+              <button
+                type="button"
+                class="undo-menu__item undo-menu__item--warn"
+                role="menuitem"
+                disabled={!session.hasEditSessionChanges}
+                onclick={handleRevertEditSession}
+              >
+                <Icon name="refresh" size="xs" />
+                <span>{t("deck.revertEditSession")}</span>
+              </button>
+            </div>
+          {/if}
+        </div>
+
         <button
           type="button"
           class="edit-btn"
@@ -894,19 +1028,10 @@
 
         <button
           type="button"
-          class={["edit-btn", { "edit-btn--danger": discardConfirm.isArmed("discard-edit") }]}
-          onclick={requestCancelEdit}
-        >
-          {discardConfirm.isArmed("discard-edit") ? t("header.discardConfirm") : t("common.cancel")}
-        </button>
-
-        <button
-          type="button"
           class="edit-btn edit-btn--primary"
-          disabled={saving}
-          onclick={() => void saveEditMode()}
+          onclick={exitEditMode}
         >
-          {saving ? t("common.saving") : t("common.done")}
+          {t("common.done")}
         </button>
       {/if}
     {/snippet}
@@ -933,10 +1058,11 @@
           onOpenInspector={handleOpenInspector}
           onContextMenu={(widget, x, y) => {
             pageMenu = null;
+            undoMenuOpen = false;
             controlMenu = { widgetId: widget.Id, x, y };
           }}
           onUpdateWidget={(w) => {
-            const err = handleUpdateWidget(w);
+            const err = handleUpdateWidget(w, undefined, t("deck.opMoveResize"));
             if (err) appStore.showToast(err, true);
           }}
           onDropKind={(kind, col, row) => addWidgetOfKind(kind, col, row)}
@@ -952,7 +1078,7 @@
         devices={appStore.devices}
         {sheetOpen}
         onCloseSheet={closeInspectorSheet}
-        onUpdateWidget={handleUpdateWidget}
+        onUpdateWidget={(w, opts) => handleUpdateWidget(w, opts)}
         onRemoveWidget={handleRemoveWidget}
       />
     {/if}
@@ -1045,6 +1171,150 @@
     white-space: nowrap;
   }
 
+  .save-indicator {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .save-indicator:disabled {
+    cursor: default;
+  }
+
+  .save-indicator:not(:disabled):hover {
+    background: var(--danger-tint);
+  }
+
+  .save-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--sage);
+    transition: background-color var(--dur-state) var(--ease-snap);
+  }
+
+  .save-dot.is-saving {
+    background: var(--ochre);
+    animation: savePulse 900ms ease-in-out infinite;
+  }
+
+  .save-dot.is-failed {
+    background: var(--danger);
+  }
+
+  @keyframes savePulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+
+  .history-group {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 6px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+
+  .history-btn {
+    width: 26px;
+    height: 24px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    transition:
+      background-color var(--dur-state) var(--ease-snap),
+      color var(--dur-state) var(--ease-snap);
+  }
+
+  .history-btn--menu {
+    width: 20px;
+  }
+
+  .history-btn:hover:not(:disabled),
+  .history-btn.is-active {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .history-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .undo-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 48;
+    cursor: default;
+  }
+
+  .undo-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 224px;
+    padding: 5px;
+    border-radius: var(--radius-control);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--elev-float);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 52;
+  }
+
+  .undo-menu__item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 9px;
+    border-radius: 5px;
+    font-size: var(--type-caption);
+    font-weight: 500;
+    color: var(--text-primary);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .undo-menu__item:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+
+  .undo-menu__item--warn {
+    color: var(--ochre);
+  }
+
+  .undo-menu__item--warn:hover:not(:disabled) {
+    background: var(--ochre-tint);
+  }
+
+  .undo-menu__item:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .undo-menu__divider {
+    height: 1px;
+    margin: 3px 6px;
+    background: var(--border-subtle);
+  }
+
   .header-icon-btn {
     width: 30px;
     height: 30px;
@@ -1102,12 +1372,6 @@
   .edit-btn--primary:hover:not(:disabled) {
     background: var(--accent-solid-hover);
     border-color: var(--accent-solid-hover);
-  }
-
-  .edit-btn--danger {
-    background: var(--danger);
-    border-color: var(--danger);
-    color: #FFFFFF;
   }
 
   .edit-btn:disabled {

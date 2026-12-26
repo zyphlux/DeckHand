@@ -2,7 +2,6 @@
   import type { DeckPage } from "$lib/api/types";
   import { MAX_COLUMNS, MIN_COLUMNS } from "$lib/deck/rules";
   import { displayPageName, t } from "$lib/i18n/index.svelte";
-  import { createInlineConfirm } from "$lib/ui/confirm.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -49,7 +48,6 @@
   let renaming = $state(false);
   let draftName = $state("");
   let errorText = $state("");
-  const deleteConfirm = createInlineConfirm();
 
   const currentCols = $derived(page.Columns ?? defaultColumns);
   const canDelete = $derived(pageCount > 1);
@@ -214,21 +212,15 @@
     <div class="ctx-divider" role="separator"></div>
     <button
       type="button"
-      class={["ctx-item", "ctx-item--danger", { "is-armed": deleteConfirm.isArmed(page.Id) }]}
+      class="ctx-item ctx-item--danger"
       role="menuitem"
       onclick={() => {
-        deleteConfirm.trigger(page.Id, () => {
-          onDelete();
-          onClose();
-        });
+        onDelete();
+        onClose();
       }}
     >
       <Icon name="trash" size="sm" />
-      <span>
-        {deleteConfirm.isArmed(page.Id)
-          ? t("pageMenu.confirmDelete")
-          : t("pageMenu.delete")}
-      </span>
+      <span>{t("pageMenu.delete")}</span>
     </button>
   {/if}
 </div>
@@ -294,11 +286,6 @@
 
   .ctx-item--danger:hover {
     background: var(--danger-tint);
-  }
-
-  .ctx-item--danger.is-armed {
-    background: var(--danger);
-    color: #FFFFFF;
   }
 
   .ctx-divider {

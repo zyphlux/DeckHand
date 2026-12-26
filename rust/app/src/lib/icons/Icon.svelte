@@ -70,7 +70,9 @@
     | "chevron-down"
     | "chevron-up"
     | "target"
-    | "layers";
+    | "layers"
+    | "undo"
+    | "redo";
 
   interface Props {
     name: IconName | string;
@@ -290,6 +292,12 @@
     <polygon points="12 3 2 8 12 13 22 8 12 3" />
     <polyline points="2 12.5 12 17.5 22 12.5" />
     <polyline points="2 17 12 22 22 17" />
+  {:else if name === "undo"}
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  {:else if name === "redo"}
+    <path d="m15 14 5-5-5-5" />
+    <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
   {:else}
     <rect x="3" y="3" width="7" height="7" rx="1.5" />
     <rect x="14" y="3" width="7" height="7" rx="1.5" />

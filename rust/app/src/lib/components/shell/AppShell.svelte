@@ -2,7 +2,6 @@
   import { onMount } from "svelte";
   import { replaceState } from "$app/navigation";
   import { appStore, MAIN_VIEWS, type MainView } from "$lib/state/app.svelte";
-  import { t } from "$lib/i18n/index.svelte";
   import NavRail from "./NavRail.svelte";
   import ControlView from "$lib/components/views/ControlView.svelte";
   import DevicesView from "$lib/components/views/DevicesView.svelte";
@@ -41,10 +40,6 @@
 
   function switchView(nextView: MainView): void {
     if (nextView === appStore.activeView) return;
-    if (appStore.activeView === "control" && appStore.controlEditDirty) {
-      appStore.showToast(t("header.saveChangesFirst"), true);
-      return;
-    }
     appStore.navigate(nextView, null);
   }
 
