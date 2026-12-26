@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { appStore } from "$lib/state/app.svelte";
+  import { appStore, type ToastAction } from "$lib/state/app.svelte";
 
-  function handleActionClick(): void {
-    const fn = appStore.toastAction?.onClick;
+  function handleActionClick(action: ToastAction): void {
+    const fn = action.onClick;
     appStore.dismissToast();
-    fn?.();
+    fn();
   }
 </script>
 
@@ -14,21 +14,25 @@
     {
       "is-visible": appStore.toastVisible,
       "is-error": appStore.toastError,
-      "has-action": appStore.toastVisible && appStore.toastAction !== null,
+      "has-action": appStore.toastVisible && appStore.toastActions.length > 0,
     },
   ]}
   role="status"
   aria-live="polite"
 >
   <span class="toast__message">{appStore.toastMessage}</span>
-  {#if appStore.toastAction}
-    <button
-      type="button"
-      class="toast__action"
-      onclick={handleActionClick}
-    >
-      {appStore.toastAction.label}
-    </button>
+  {#if appStore.toastActions.length > 0}
+    <div class="toast__actions">
+      {#each appStore.toastActions as act, i (act.label + i)}
+        <button
+          type="button"
+          class={["toast__action", { "toast__action--primary": i === 0 && appStore.toastActions.length > 1 }]}
+          onclick={() => handleActionClick(act)}
+        >
+          {act.label}
+        </button>
+      {/each}
+    </div>
   {/if}
 </div>
 
@@ -51,8 +55,8 @@
     font-weight: 500;
     opacity: 0;
     pointer-events: none;
-    z-index: 60;
-    max-width: min(92vw, 480px);
+    z-index: 70;
+    max-width: min(94vw, 520px);
     transition: opacity var(--dur-snap) var(--ease-snap),
                 transform var(--dur-snap) var(--ease-snap);
   }
@@ -77,10 +81,17 @@
     line-height: 1.35;
   }
 
+  .toast__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
   .toast__action {
     flex-shrink: 0;
-    height: 24px;
-    padding: 0 9px;
+    min-height: 28px;
+    padding: 0 10px;
     border-radius: 5px;
     background: var(--accent-tint);
     color: var(--accent);
@@ -92,9 +103,18 @@
       color var(--dur-snap) var(--ease-snap);
   }
 
+  .toast__action--primary {
+    background: var(--accent-solid);
+    color: var(--accent-on-solid);
+  }
+
   .toast__action:hover {
     background: var(--accent-solid);
     color: var(--accent-on-solid);
+  }
+
+  .toast__action--primary:hover {
+    background: var(--accent-solid-hover);
   }
 
   .toast.is-error .toast__action {

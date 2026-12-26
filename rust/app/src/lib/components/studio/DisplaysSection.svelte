@@ -4,6 +4,7 @@
   import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import Fader from "$lib/components/Fader.svelte";
+  import PinButton from "$lib/components/PinButton.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -121,42 +122,30 @@
           </p>
         {/if}
 
-        {#if disp.BrightnessSupported || canSdr || hdrSupported}
-          <div class="action-bar">
-            {#if disp.BrightnessSupported}
-              <button
-                type="button"
-                class="btn btn--ghost"
-                onclick={() => void appStore.pinToDeck("display-brightness", disp.Id, disp.Name)}
-              >
-                <Icon name="pin" size="sm" />
-                <span>{t("studio.displays.pinBrightness")}</span>
-              </button>
-            {/if}
-            {#if canSdr}
-              <button
-                type="button"
-                class="btn btn--ghost"
-                onclick={() =>
-                  void appStore.pinToDeck("display-sdr", disp.Id, `${disp.Name} SDR`)
-                }
-              >
-                <Icon name="pin" size="sm" />
-                <span>{t("studio.displays.pinSdr")}</span>
-              </button>
-            {/if}
-            {#if hdrSupported}
-              <button
-                type="button"
-                class="btn btn--ghost"
-                onclick={() => void appStore.pinToDeck("hdr", disp.Id, `${disp.Name} HDR`)}
-              >
-                <Icon name="pin" size="sm" />
-                <span>{t("devices.displays.pinHdr")}</span>
-              </button>
-            {/if}
-          </div>
-        {/if}
+        <div class="action-bar">
+          {#if disp.BrightnessSupported}
+            <PinButton
+              kind="display-brightness"
+              target={disp.Id}
+              displayTitle={disp.Name}
+              label={t("studio.displays.pinBrightness")}
+            />
+          {/if}
+          <PinButton
+            kind="display-sdr"
+            target={disp.Id}
+            displayTitle={`${disp.Name} SDR`}
+            label={t("studio.displays.pinSdr")}
+          />
+          {#if hdrSupported}
+            <PinButton
+              kind="hdr"
+              target={disp.Id}
+              displayTitle={`${disp.Name} HDR`}
+              label={t("devices.displays.pinHdr")}
+            />
+          {/if}
+        </div>
       </article>
     {/each}
   </div>

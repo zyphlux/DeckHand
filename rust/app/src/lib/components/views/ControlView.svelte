@@ -4,7 +4,8 @@
     consumePendingEditTarget,
     PENDING_EDIT_STORAGE_KEY,
   } from "$lib/api/client";
-  import type { DeckPage, DeckWidget } from "$lib/api/types";
+  import type { DeckPage, DeckWidget, PresetCommand } from "$lib/api/types";
+  import type { InstalledApp } from "$lib/api/launcher";
   import {
     canPlaceWidget,
     columnsOf,
@@ -20,8 +21,15 @@
     resizePageColumns,
     updateWidget,
   } from "$lib/deck/rules";
+  import { reorderStackedWidget } from "$lib/deck/stacked";
+  import {
+    resolveAddStep,
+    type TargetCandidate,
+    type TargetEmptyLink,
+  } from "$lib/deck/targets";
   import type { ApplyOptions } from "$lib/deck/session.svelte";
   import { displayPageName, formatTimeShort, t } from "$lib/i18n/index.svelte";
+  import { systemTargetInfo } from "$lib/launcher/system-targets";
   import { appStore } from "$lib/state/app.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import ViewTopBar from "$lib/components/shell/ViewTopBar.svelte";
@@ -31,10 +39,16 @@
   import Palette from "$lib/components/Palette.svelte";
   import ControlContextMenu from "$lib/components/ControlContextMenu.svelte";
   import PageContextMenu from "$lib/components/PageContextMenu.svelte";
+  import TargetChooserSheet, {
+    type PresetChoice,
+  } from "$lib/components/TargetChooserSheet.svelte";
+  import LaunchPicker from "$lib/components/launcher/LaunchPicker.svelte";
 
   const session = appStore.deckSession;
 
+  let windowWidth = $state(typeof window !== "undefined" ? window.innerWidth : 1200);
   let editing = $state(false);
+  let isStacked = $state(false);
   let selectedWidgetId = $state<string | null>(null);
   let quickEditWidgetId = $state<string | null>(null);
   let sheetOpen = $state(false);
@@ -43,8 +57,33 @@
   let flipSeq = $state(0);
   let now = $state(new Date());
 
+  type PendingAddState =
+    | {
+        mode: "list";
+        kind: string;
+        candidates: TargetCandidate[];
+        emptyLink: TargetEmptyLink;
+        dropCol?: number;
+        dropRow?: number;
+      }
+    | {
+        mode: "launch";
+        dropCol?: number;
+        dropRow?: number;
+      }
+    | {
+        mode: "preset";
+        dropCol?: number;
+        dropRow?: number;
+      };
+
+  let pendingAdd = $state<PendingAddState | null>(null);
+
   let controlMenu = $state<{ widgetId: string; x: number; y: number } | null>(null);
   let pageMenu = $state<{ pageId: string; x: number; y: number } | null>(null);
+
+  const isWide = $derived(windowWidth >= 860);
+  const dockedInspector = $derived(editing && isWide);
 
   const activeProfile = $derived(appStore.deck);
   const pages = $derived(activeProfile ? orderedPages(activeProfile) : []);
@@ -209,8 +248,8 @@
     controlMenu = null;
     pageMenu = null;
     undoMenuOpen = false;
+    pendingAdd = null;
     quickEditWidgetId = null;
-    sheetOpen = false;
 
     if (!editing) {
       session.beginEditSession();
@@ -221,6 +260,7 @@
       profile.Pages.find((p) => p.Id === profile.HomePageId) ??
       profile.Pages[0];
     selectedWidgetId = page?.Widgets[0]?.Id ?? null;
+    sheetOpen = isWide;
   }
 
   function enterEditWithTarget(editParam: string): void {
@@ -229,8 +269,8 @@
     controlMenu = null;
     pageMenu = null;
     undoMenuOpen = false;
+    pendingAdd = null;
     quickEditWidgetId = null;
-    sheetOpen = false;
 
     if (editParam === "flyout") {
       if (profile.FlyoutPageId && profile.Pages.some((p) => p.Id === profile.FlyoutPageId)) {
@@ -239,6 +279,7 @@
         appStore.setActivePage(profile.FlyoutPageId);
         const page = profile.Pages.find((p) => p.Id === profile.FlyoutPageId);
         selectedWidgetId = page?.Widgets[0]?.Id ?? null;
+        sheetOpen = isWide;
         return;
       }
 
@@ -257,6 +298,7 @@
       if (!res.ok) {
         appStore.showToast(res.error ?? t("validation.deckMeta"), true);
         editing = true;
+        sheetOpen = isWide;
         return;
       }
 
@@ -266,6 +308,7 @@
         appStore.setActivePage(tray.Id);
         selectedWidgetId = tray.Widgets[0]?.Id ?? null;
       }
+      sheetOpen = isWide;
       return;
     }
 
@@ -280,6 +323,7 @@
     editing = false;
     selectedWidgetId = null;
     sheetOpen = false;
+    pendingAdd = null;
     controlMenu = null;
     pageMenu = null;
     undoMenuOpen = false;
@@ -342,7 +386,9 @@
     if (editing && activeProfile) {
       const nextPage = activeProfile.Pages.find((p) => p.Id === id);
       selectedWidgetId = nextPage?.Widgets[0]?.Id ?? null;
-      sheetOpen = false;
+      if (!dockedInspector) {
+        sheetOpen = false;
+      }
     } else {
       quickEditWidgetId = null;
       sheetOpen = false;
@@ -364,6 +410,11 @@
 
   function handleKeyDown(e: KeyboardEvent): void {
     if (e.key === "Escape") {
+      if (pendingAdd) {
+        e.preventDefault();
+        pendingAdd = null;
+        return;
+      }
       if (undoMenuOpen) {
         e.preventDefault();
         undoMenuOpen = false;
@@ -379,7 +430,7 @@
         pageMenu = null;
         return;
       }
-      if (sheetOpen) {
+      if (sheetOpen && !dockedInspector) {
         e.preventDefault();
         closeInspectorSheet();
         return;
@@ -418,7 +469,7 @@
       }
     }
 
-    if (controlMenu || pageMenu || undoMenuOpen) return;
+    if (controlMenu || pageMenu || undoMenuOpen || pendingAdd) return;
 
     if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
       if (e.key === "e" || e.key === "E") {
@@ -498,10 +549,13 @@
     if (editing) {
       const updatedPage = res.profile.Pages.find((p) => p.Id === pageId);
       selectedWidgetId = updatedPage?.Widgets[0]?.Id ?? null;
+      if (!dockedInspector) {
+        sheetOpen = false;
+      }
     } else {
       quickEditWidgetId = null;
+      sheetOpen = false;
     }
-    sheetOpen = false;
     const removedUndoId = session.latestUndoId;
     appStore.showToast(t("deck.removed"), {
       durationMs: 6000,
@@ -546,7 +600,7 @@
     appStore.showToast(t("contextMenu.targetUpdated"));
   }
 
-  function handleContextMoveToPage(widget: DeckWidget, targetPageId: string): void {
+  function handleMoveWidgetToPage(widget: DeckWidget, targetPageId: string): void {
     if (!activeProfile || !currentPage) return;
     const pageId = currentPage.Id;
     const targetPage = activeProfile.Pages.find((p) => p.Id === targetPageId);
@@ -568,68 +622,46 @@
     if (editing && selectedWidgetId === widget.Id) {
       const updatedPage = res.profile.Pages.find((p) => p.Id === pageId);
       selectedWidgetId = updatedPage?.Widgets[0]?.Id ?? null;
+      if (!selectedWidgetId && !dockedInspector) {
+        sheetOpen = false;
+      }
+    } else if (!editing && quickEditWidgetId === widget.Id) {
+      quickEditWidgetId = null;
+      sheetOpen = false;
     }
     appStore.showToast(t("contextMenu.movedToPage", { page: targetName }));
   }
 
-  function buildDefaultWidget(
-    kind: string,
-    x: number,
-    y: number,
-    width: number,
-    height: number
-  ): DeckWidget {
-    const devices = appStore.devices;
-    let target: string | null = null;
-    const base: DeckWidget = {
-      Id: newUuid(),
-      Kind: kind,
-      Title: "",
-      X: x,
-      Y: y,
-      Width: width,
-      Height: height,
-      Target: null,
-      Text: kind === "note" ? t("deck.defaultNoteText") : null,
-      Accent: "auto",
-    };
-
-    if (devices) {
-      if (kind === "audio-device") {
-        const dev =
-          devices.Audio.Devices.find((d) => !d.IsDefault) ?? devices.Audio.Devices[0];
-        if (dev) target = dev.Id;
-      } else if (kind === "display-brightness" || kind === "display-sdr" || kind === "hdr") {
-        const disp = devices.Displays[0];
-        if (disp) target = disp.Id;
-      } else if (kind === "app-volume") {
-        const app = devices.Apps?.[0];
-        if (app) target = app.Id;
-      } else if (kind === "action") {
-        const act = devices.Actions[0];
-        if (act) target = act.Id;
-      } else if (kind === "scene") {
-        const sc = devices.Scenes[0];
-        if (sc) target = sc.Id;
-      } else if (kind === "bluetooth") {
-        const phone = devices.Bluetooth[0];
-        if (phone) target = phone.Id;
+  function handleMoveStacked(widgetId: string, delta: -1 | 1): void {
+    if (!currentPage) return;
+    const pageId = currentPage.Id;
+    const res = session.apply(t("deck.opMoveResize"), (base) => {
+      const idx = base.Pages.findIndex((p) => p.Id === pageId);
+      if (idx < 0) throw new Error(t("validation.missingPage"));
+      const cols = columnsOf(base, base.Pages[idx]);
+      const reordered = reorderStackedWidget(base.Pages[idx], cols, widgetId, delta);
+      if (reordered.error || !reordered.page) {
+        throw new Error(reordered.error ?? t("deck.invalidPosition"));
       }
+      if (!reordered.changed) return;
+      base.Pages[idx] = reordered.page;
+    });
+    if (!res.ok) {
+      appStore.showToast(res.error || t("deck.invalidPosition"), true);
+      return;
     }
-
-    if (kind === "launch") {
-      target = "ms-settings:sound";
-    }
-    if (kind === "preset") {
-      base.Command = "audio.volume.set";
-      base.Value = 30;
-    }
-
-    base.Target = target;
-    return base;
+    selectedWidgetId = widgetId;
   }
 
-  function addWidgetOfKind(kind: string, dropCol?: number, dropRow?: number): void {
+  function commitAddWidget(spec: {
+    kind: string;
+    target: string | null;
+    title?: string;
+    command?: PresetCommand;
+    value?: number;
+    dropCol?: number;
+    dropRow?: number;
+  }): void {
     if (!currentPage) return;
     const pageId = currentPage.Id;
     let createdWidgetId = "";
@@ -638,12 +670,12 @@
       const page = base.Pages.find((p) => p.Id === pageId);
       if (!page) throw new Error(t("validation.missingPage"));
       const cols = columnsOf(base, page);
-      const { width, height } = defaultSizeForKind(kind, cols);
+      const { width, height } = defaultSizeForKind(spec.kind, cols);
 
       let placement: { X: number; Y: number } | null = null;
-      if (dropCol !== undefined && dropRow !== undefined) {
-        const clampedX = Math.max(0, Math.min(cols - width, dropCol));
-        const clampedY = Math.max(0, dropRow);
+      if (spec.dropCol !== undefined && spec.dropRow !== undefined) {
+        const clampedX = Math.max(0, Math.min(cols - width, spec.dropCol));
+        const clampedY = Math.max(0, spec.dropRow);
         if (
           canPlaceWidget(page, cols, {
             X: clampedX,
@@ -662,7 +694,21 @@
         throw new Error(t("deck.noSpace"));
       }
 
-      const widget = buildDefaultWidget(kind, placement.X, placement.Y, width, height);
+      const widget: DeckWidget = {
+        Id: newUuid(),
+        Kind: spec.kind,
+        Title: spec.title ?? "",
+        X: placement.X,
+        Y: placement.Y,
+        Width: width,
+        Height: height,
+        Target: spec.target,
+        Text: spec.kind === "note" ? t("deck.defaultNoteText") : null,
+        Accent: "auto",
+        ...(spec.command ? { Command: spec.command } : {}),
+        ...(spec.value !== undefined ? { Value: spec.value } : {}),
+      };
+
       createdWidgetId = widget.Id;
       const updated = updateWidget(base, pageId, widget);
       if (updated.error || !updated.profile) {
@@ -677,8 +723,86 @@
     }
     if (createdWidgetId) {
       selectedWidgetId = createdWidgetId;
+      sheetOpen = true;
     }
-    appStore.showToast(t("deck.added", { name: getKindLabel(kind) }));
+    appStore.showToast(t("deck.added", { name: getKindLabel(spec.kind) }));
+  }
+
+  function addWidgetOfKind(kind: string, dropCol?: number, dropRow?: number): void {
+    if (!currentPage || !appStore.devices) return;
+    const { width, height } = defaultSizeForKind(kind, currentColumns);
+    if (!findSpace(currentPage, currentColumns, width, height)) {
+      appStore.showToast(t("deck.noSpace"), true);
+      return;
+    }
+
+    const step = resolveAddStep(kind, appStore.devices);
+    if (step.action === "place") {
+      commitAddWidget({ kind, target: step.target, dropCol, dropRow });
+      return;
+    }
+    if (step.action === "choose-launch") {
+      pendingAdd = { mode: "launch", dropCol, dropRow };
+      return;
+    }
+    if (step.action === "choose-preset") {
+      pendingAdd = { mode: "preset", dropCol, dropRow };
+      return;
+    }
+    pendingAdd = {
+      mode: "list",
+      kind,
+      candidates: step.candidates,
+      emptyLink: step.emptyLink,
+      dropCol,
+      dropRow,
+    };
+  }
+
+  function handlePendingTargetPick(targetId: string): void {
+    const req = pendingAdd;
+    if (!req || req.mode !== "list") return;
+    pendingAdd = null;
+    commitAddWidget({
+      kind: req.kind,
+      target: targetId,
+      dropCol: req.dropCol,
+      dropRow: req.dropRow,
+    });
+  }
+
+  function handlePendingLaunchPick(app: InstalledApp): void {
+    const req = pendingAdd;
+    if (!req || req.mode !== "launch") return;
+    pendingAdd = null;
+    const title = systemTargetInfo(app.Target) ? "" : app.Name.slice(0, 60);
+    commitAddWidget({
+      kind: "launch",
+      target: app.Target,
+      title,
+      dropCol: req.dropCol,
+      dropRow: req.dropRow,
+    });
+  }
+
+  function handlePendingPresetConfirm(choice: PresetChoice): void {
+    const req = pendingAdd;
+    if (!req || req.mode !== "preset") return;
+    pendingAdd = null;
+    commitAddWidget({
+      kind: "preset",
+      target: choice.target,
+      command: choice.command,
+      value: choice.value,
+      dropCol: req.dropCol,
+      dropRow: req.dropRow,
+    });
+  }
+
+  function handlePendingNavigateEmpty(view: "devices" | "automate", section: string): void {
+    pendingAdd = null;
+    exitEditMode();
+    appStore.navigate(view, section);
   }
 
   function handleCompactRepack(): void {
@@ -847,7 +971,7 @@
   }
 </script>
 
-<svelte:window onkeydown={handleKeyDown} />
+<svelte:window bind:innerWidth={windowWidth} onkeydown={handleKeyDown} />
 
 <section class={["control-view", { "is-editing": editing }]} aria-label={t("header.panelAria")}>
   <ViewTopBar title={t("nav.control")} hideTitleNarrow={true} accentBorder={editing}>
@@ -1020,7 +1144,7 @@
           class={["header-icon-btn", { "is-active": sheetOpen }]}
           title={t("header.inspector")}
           aria-label={t("header.openInspector")}
-          disabled={!selectedWidgetId}
+          disabled={!selectedWidgetId && !dockedInspector}
           onclick={() => (sheetOpen = !sheetOpen)}
         >
           <Icon name="sliders" size="sm" />
@@ -1037,8 +1161,20 @@
     {/snippet}
   </ViewTopBar>
 
+  {#if editing && isStacked}
+    <div class="narrow-hint" role="note">
+      <Icon name="arrow-up" size="xs" />
+      <span>{t("addFlow.narrowReorderHint")}</span>
+    </div>
+  {/if}
+
   <div class="control-workspace">
-    <main class="control-canvas-wrap">
+    <main
+      class={[
+        "control-canvas-wrap",
+        { "has-bottom-sheet": editing && !dockedInspector && sheetOpen },
+      ]}
+    >
       {#if appStore.loading && !appStore.devices}
         <div class="loading-box">{t("deck.connecting")}</div>
       {:else if currentPage && appStore.devices}
@@ -1052,6 +1188,7 @@
           {now}
           {editing}
           {selectedWidgetId}
+          highlightedWidgetId={appStore.highlightedWidgetId}
           {flipDir}
           {flipSeq}
           onSelectWidget={handleSelectWidget}
@@ -1065,6 +1202,8 @@
             const err = handleUpdateWidget(w, undefined, t("deck.opMoveResize"));
             if (err) appStore.showToast(err, true);
           }}
+          onMoveStacked={handleMoveStacked}
+          onStackedChange={(val) => (isStacked = val)}
           onDropKind={(kind, col, row) => addWidgetOfKind(kind, col, row)}
           onReject={(msg) => appStore.showToast(msg, true)}
         />
@@ -1076,9 +1215,18 @@
         widget={inspectorWidget}
         columns={currentColumns}
         devices={appStore.devices}
+        {pages}
+        currentPageId={currentPage?.Id ?? ""}
+        homePageId={activeProfile?.HomePageId ?? ""}
+        flyoutPageId={activeProfile?.FlyoutPageId ?? null}
+        {editing}
+        docked={dockedInspector}
         {sheetOpen}
         onCloseSheet={closeInspectorSheet}
         onUpdateWidget={(w, opts) => handleUpdateWidget(w, opts)}
+        onMoveToPage={(targetPageId) => {
+          if (inspectorWidget) handleMoveWidgetToPage(inspectorWidget, targetPageId);
+        }}
         onRemoveWidget={handleRemoveWidget}
       />
     {/if}
@@ -1086,6 +1234,35 @@
 
   {#if editing}
     <Palette onAddKind={(kind) => addWidgetOfKind(kind)} />
+  {/if}
+
+  {#if pendingAdd && appStore.devices}
+    {#if pendingAdd.mode === "launch"}
+      <LaunchPicker
+        onPick={handlePendingLaunchPick}
+        onClose={() => (pendingAdd = null)}
+      />
+    {:else if pendingAdd.mode === "preset"}
+      <TargetChooserSheet
+        mode="preset"
+        kind="preset"
+        devices={appStore.devices}
+        onConfirmPreset={handlePendingPresetConfirm}
+        onNavigateEmpty={handlePendingNavigateEmpty}
+        onCancel={() => (pendingAdd = null)}
+      />
+    {:else}
+      <TargetChooserSheet
+        mode="list"
+        kind={pendingAdd.kind}
+        devices={appStore.devices}
+        candidates={pendingAdd.candidates}
+        emptyLink={pendingAdd.emptyLink}
+        onPickTarget={handlePendingTargetPick}
+        onNavigateEmpty={handlePendingNavigateEmpty}
+        onCancel={() => (pendingAdd = null)}
+      />
+    {/if}
   {/if}
 
   {#if controlMenu && menuWidget && currentPage && appStore.devices}
@@ -1100,7 +1277,7 @@
       onChangeAccent={(accent) => menuWidget && handleContextChangeAccent(menuWidget, accent)}
       onChangeTarget={(targetId) => menuWidget && handleContextChangeTarget(menuWidget, targetId)}
       onMoveToPage={(targetPageId) =>
-        menuWidget && handleContextMoveToPage(menuWidget, targetPageId)
+        menuWidget && handleMoveWidgetToPage(menuWidget, targetPageId)
       }
       onRemove={() => menuWidget && handleRemoveWidget(menuWidget.Id)}
       onClose={() => (controlMenu = null)}
@@ -1147,12 +1324,30 @@
     position: relative;
   }
 
+  .narrow-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    background: var(--ochre-tint);
+    border-bottom: 1px solid color-mix(in srgb, var(--ochre) 32%, var(--border-subtle));
+    color: var(--ochre);
+    font-size: var(--type-micro);
+    font-weight: 500;
+    line-height: 1.3;
+    flex-shrink: 0;
+  }
+
   .control-canvas-wrap {
     flex: 1;
     min-width: 0;
     overflow-y: auto;
     overflow-x: hidden;
     padding: 12px;
+  }
+
+  .control-canvas-wrap.has-bottom-sheet {
+    padding-bottom: 56vh;
   }
 
   .loading-box {

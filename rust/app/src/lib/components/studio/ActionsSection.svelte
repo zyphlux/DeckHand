@@ -8,6 +8,7 @@
   import { pickLaunchTarget, type PickerTab } from "$lib/api/launcher";
   import { actionDraft, actions } from "$lib/state/automate-draft.svelte";
   import { chord, normalize, shortcutError } from "$lib/state/shortcut";
+  import PinButton from "$lib/components/PinButton.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -225,15 +226,7 @@
               >
                 <Icon name="edit" size="sm" />
               </button>
-              <button
-                type="button"
-                class="btn btn--ghost btn--icon"
-                title={t("common.pinToDeck")}
-                aria-label={t("common.pinNamedToDeck", { name: act.Name })}
-                onclick={() => void appStore.pinToDeck("action", act.Id, act.Name)}
-              >
-                <Icon name="pin" size="sm" />
-              </button>
+              <PinButton iconOnly kind="action" target={act.Id} displayTitle={act.Name} />
               <button
                 type="button"
                 class={[

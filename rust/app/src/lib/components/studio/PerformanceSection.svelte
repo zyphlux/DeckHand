@@ -1,6 +1,7 @@
 <script lang="ts">
   import { appStore } from "$lib/state/app.svelte";
   import { formatTimeLong, t } from "$lib/i18n/index.svelte";
+  import PinButton from "$lib/components/PinButton.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   $effect(() => {
@@ -100,14 +101,12 @@
 
   <div class="panel__foot">
     <p class="panel__prose">{t("studio.performance.footerNote")}</p>
-    <button
-      type="button"
-      class="btn btn--ghost"
-      onclick={() => void appStore.pinToDeck("performance", null, t("kinds.performance.label"))}
-    >
-      <Icon name="pin" size="sm" />
-      <span>{t("common.pinToDeck")}</span>
-    </button>
+    <PinButton
+      kind="performance"
+      target={null}
+      displayTitle={t("kinds.performance.label")}
+      label={t("common.pinToDeck")}
+    />
   </div>
 </article>
 

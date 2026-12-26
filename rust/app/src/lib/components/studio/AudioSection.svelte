@@ -4,6 +4,7 @@
   import { appStore } from "$lib/state/app.svelte";
   import Fader from "$lib/components/Fader.svelte";
   import MixerRow from "$lib/components/controls/MixerRow.svelte";
+  import PinButton from "$lib/components/PinButton.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -107,17 +108,7 @@
             {/if}
           </button>
 
-          {#if !dev.IsDefault}
-            <button
-              type="button"
-              class="btn btn--ghost btn--icon"
-              title={t("common.pinToDeck")}
-              aria-label={t("common.pinNamedToDeck", { name: dev.Name })}
-              onclick={() => void appStore.pinToDeck("audio-device", dev.Id, dev.Name)}
-            >
-              <Icon name="pin" size="sm" />
-            </button>
-          {/if}
+          <PinButton iconOnly kind="audio-device" target={dev.Id} displayTitle={dev.Name} />
         </div>
       {/each}
     </div>
@@ -149,28 +140,44 @@
           <span>{audio.Muted ? t("studio.audio.unmuteOutput") : t("studio.audio.muteOutput")}</span>
         </button>
 
-        <button
-          type="button"
-          class="btn btn--ghost"
-          onclick={() => void appStore.pinToDeck("output-volume", null, t("kinds.output-volume.label"))}
-        >
-          <Icon name="pin" size="sm" />
-          <span>{t("studio.audio.pinMasterVolume")}</span>
-        </button>
+        <PinButton
+          kind="output-volume"
+          target={null}
+          displayTitle={t("kinds.output-volume.label")}
+          label={t("studio.audio.pinMasterVolume")}
+        />
+
+        {#if audio.Devices.length > 0}
+          <PinButton
+            kind="output-picker"
+            target={null}
+            displayTitle={t("kinds.output-picker.label")}
+            label={t("addFlow.pinOutputPicker")}
+          />
+        {/if}
 
         {#if audio.Devices.length >= 2}
-          <button
-            type="button"
-            class="btn btn--ghost"
-            onclick={() => void appStore.pinToDeck("audio-cycle", null, t("kinds.audio-cycle.label"))}
-          >
-            <Icon name="audio-cycle" size="sm" />
-            <span>{t("studio.audio.pinCycleOutput")}</span>
-          </button>
+          <PinButton
+            kind="audio-cycle"
+            target={null}
+            displayTitle={t("kinds.audio-cycle.label")}
+            label={t("studio.audio.pinCycleOutput")}
+            icon="audio-cycle"
+          />
         {/if}
       </div>
     {:else}
       <p class="notice-inline">{t("studio.audio.noDefaultOutput")}</p>
+      {#if audio.Devices.length > 0}
+        <div class="action-bar">
+          <PinButton
+            kind="output-picker"
+            target={null}
+            displayTitle={t("kinds.output-picker.label")}
+            label={t("addFlow.pinOutputPicker")}
+          />
+        </div>
+      {/if}
     {/if}
   </article>
 
@@ -221,6 +228,14 @@
                 <span class="tag tag--sage">{t("studio.audio.current")}</span>
               {/if}
             </button>
+
+            <PinButton
+              iconOnly
+              kind="input-picker"
+              target={null}
+              items={[dev.Id]}
+              displayTitle={dev.Name}
+            />
           </div>
         {/each}
       </div>
@@ -252,14 +267,30 @@
             <span>{input.Muted ? t("studio.audio.unmuteMic") : t("studio.audio.muteMic")}</span>
           </button>
 
-          <button
-            type="button"
-            class="btn btn--ghost"
-            onclick={() => void appStore.pinToDeck("input-volume", null, t("kinds.input-volume.label"))}
-          >
-            <Icon name="pin" size="sm" />
-            <span>{t("common.pinToDeck")}</span>
-          </button>
+          <PinButton
+            kind="input-volume"
+            target={null}
+            displayTitle={t("kinds.input-volume.label")}
+            label={t("addFlow.pinMicVolume")}
+          />
+
+          {#if input.Devices.length > 0}
+            <PinButton
+              kind="input-picker"
+              target={null}
+              displayTitle={t("kinds.input-picker.label")}
+              label={t("addFlow.pinInputPicker")}
+            />
+          {/if}
+        </div>
+      {:else if input.Devices.length > 0}
+        <div class="action-bar">
+          <PinButton
+            kind="input-picker"
+            target={null}
+            displayTitle={t("kinds.input-picker.label")}
+            label={t("addFlow.pinInputPicker")}
+          />
         </div>
       {/if}
     {/if}
@@ -275,14 +306,12 @@
         <h3 class="panel__title">{t("devices.audio.appVolumesTitle")}</h3>
       </div>
 
-      <button
-        type="button"
-        class="btn btn--ghost"
-        onclick={() => void appStore.pinToDeck("mixer", null, t("kinds.mixer.label"))}
-      >
-        <Icon name="pin" size="sm" />
-        <span>{t("devices.audio.pinMixer")}</span>
-      </button>
+      <PinButton
+        kind="mixer"
+        target={null}
+        displayTitle={t("kinds.mixer.label")}
+        label={t("devices.audio.pinMixer")}
+      />
     </div>
 
     {#if apps.length === 0}
@@ -294,15 +323,7 @@
             <div class="app-mixer-item__row">
               <MixerRow {app} showValue={true} disabled={false} />
             </div>
-            <button
-              type="button"
-              class="btn btn--ghost btn--icon"
-              title={t("common.pinToDeck")}
-              aria-label={t("common.pinNamedToDeck", { name: app.Name })}
-              onclick={() => void appStore.pinToDeck("app-volume", app.Id, app.Name)}
-            >
-              <Icon name="pin" size="sm" />
-            </button>
+            <PinButton iconOnly kind="app-volume" target={app.Id} displayTitle={app.Name} />
           </div>
         {/each}
       </div>
