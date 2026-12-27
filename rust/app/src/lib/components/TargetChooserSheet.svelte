@@ -431,7 +431,7 @@
     padding: 8px 10px;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     color: var(--text-primary);
     display: flex;
     align-items: center;

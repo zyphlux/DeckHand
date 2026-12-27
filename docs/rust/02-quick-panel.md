@@ -161,13 +161,18 @@ There are only two windows: **main** and the tray **flyout**. The separate Studi
 
 - `--window studio` (tray, old shortcuts, single-instance) opens or focuses **main** and navigates to the Devices view.
 - `open_window(kind, view?)`: `kind` is `main` or `flyout`. `view` is one of `control | devices | automate | settings`, optionally followed by `/<section>` (e.g. `devices/audio`). Rust validates it, then either loads `/?view=…` for a new window or emits `deckhand://navigate { View }` to an existing one.
-- **Tray menu:**
+- **Tray menu** (each row has a Segoe Fluent Icons glyph):
+  - 快捷面板 / Quick panel → flyout (bold default item, same as left click)
   - 打开 DeckHand / Open DeckHand → main, control view
+  - separator
   - 设备 / Devices → main, devices view
+  - 自动化 / Automate → main, automate view
+  - 设置 / Settings → main, settings view
+  - separator + 更新到 {tag} / Update to {tag} → settings/update (only while a newer release is known)
   - separator
   - 退出 DeckHand / Quit DeckHand
 
-  Left click opens the flyout.
+  Left click opens the flyout. The menu follows the app theme (dark, light or system) and is per-monitor DPI aware.
 - **Window titles:** main is "DeckHand"; the flyout is "DeckHand". There are no Chinese strings in Rust window code.
 
 ### 8.2 Information architecture (main window)
@@ -205,6 +210,8 @@ There is a **single top bar per view (44 px):**
 - **Navigation keyboard:** Ctrl+1…4 switch views. The rail is fully keyboard-reachable with a visible focus ring.
 - The last view and page are remembered in `localStorage` and restored on open.
 - **Flyout:** its pencil opens main → Control in edit mode on the flyout page (creating and autosaving a tray page if none exists yet). A small "打开 DeckHand / Open DeckHand" link sits at the bottom.
+  - The window is 356 px wide and as tall as its content: it opens hidden, the page measures itself and calls `fit_flyout(height)`, and Rust clamps the height (160–640 px, and never taller than the work area), anchors the window 12 px from the bottom-right corner of the work area, and shows it. If the page never calls, Rust shows it at 480 px after 700 ms.
+  - A picker whose chips don't fit scrolls sideways: the hidden side fades out, a mouse wheel scrolls it, and the current choice is kept in view.
 - **Destructive deck actions** (remove control, delete page) execute immediately and show a 6 s toast with **撤销 / Undo**, replacing the 3 s two-click inline confirm. (Automate views keep inline confirm until migrated.)
 
 ## 9. Complete bilingual coverage

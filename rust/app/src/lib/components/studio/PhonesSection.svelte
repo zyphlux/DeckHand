@@ -217,7 +217,7 @@
     gap: 12px;
     padding: 12px 14px;
     border-radius: var(--radius-control);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     border: 1px solid var(--border-subtle);
   }
 

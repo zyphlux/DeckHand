@@ -433,13 +433,20 @@
     grid-auto-rows: 64px;
     gap: 8px;
     width: 100%;
-    max-width: 960px;
-    margin: 0 auto;
+    /* Columns stop growing at 200px so a wide window doesn't stretch every
+       tile into a bar; the grid starts at the shared content column's left
+       edge, matching the other views. */
+    max-width: min(
+      calc(var(--content-max) - 2 * var(--content-pad)),
+      calc(var(--deck-cols) * 200px + (var(--deck-cols) - 1) * 8px)
+    );
+    margin: 0 0 0 max(0px, calc((100% - var(--content-max)) / 2 + var(--content-pad)));
     position: relative;
   }
 
   .deck-grid.is-flyout {
     max-width: 100%;
+    margin: 0;
   }
 
   .deck-grid.is-editing {

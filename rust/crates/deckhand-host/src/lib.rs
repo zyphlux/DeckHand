@@ -3,6 +3,7 @@ mod pipe;
 mod push;
 mod runtime;
 mod tray;
+mod tray_menu;
 mod update;
 pub use runtime::run;
 

@@ -7,7 +7,7 @@
   import Icon from "$lib/icons/Icon.svelte";
   import ViewTopBar from "$lib/components/shell/ViewTopBar.svelte";
 
-  const APP_VERSION = "0.1.1";
+  const APP_VERSION = "0.1.3";
 
   let scrollEl: HTMLDivElement | undefined = $state();
   let busy = $state(false);
@@ -469,13 +469,20 @@
     overflow-x: hidden;
   }
 
+  /* Same column as the other views; the forms keep a readable width inside it,
+     aligned to its left edge rather than centred on their own. */
   .settings-content {
-    max-width: 720px;
+    max-width: var(--content-max);
     margin: 0 auto;
-    padding: 16px 16px 36px;
+    padding: var(--content-pad) var(--content-pad) 36px;
     display: flex;
     flex-direction: column;
     gap: 16px;
+  }
+
+  .settings-content > :global(*) {
+    width: 100%;
+    max-width: 720px;
   }
 
   .settings-panel {
@@ -678,7 +685,7 @@
 
   .update-notes {
     border-radius: var(--radius-control);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     border: 1px solid var(--border-subtle);
     padding: 8px 12px;
   }
@@ -742,7 +749,7 @@
     min-height: 52px;
     padding: 10px 14px;
     border-radius: var(--radius-control);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     border: 1px solid var(--border-subtle);
     text-align: left;
   }

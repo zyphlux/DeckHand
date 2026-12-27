@@ -18,7 +18,9 @@ impl<'a> Destination<'a> {
             Some("studio") => Self::Main(Some("devices")),
             Some("main") => Self::Main(Some("control")),
             Some("flyout") => Self::Flyout,
-            // The tray's update balloon.
+            Some("automate") => Self::Main(Some("automate")),
+            Some("settings") => Self::Main(Some("settings")),
+            // The tray's update balloon and menu item.
             Some("update") => Self::Main(Some("settings/update")),
             _ => Self::Main(None),
         }
@@ -101,22 +103,85 @@ pub fn open(app: &AppHandle, destination: Destination<'_>) -> tauri::Result<()> 
         return Ok(());
     }
     let window = builder
-        .inner_size(356., 480.)
+        .inner_size(FLYOUT_WIDTH, FLYOUT_DEFAULT_HEIGHT)
         .visible(false)
         .decorations(false)
         .resizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .build()?;
-    if let Some(screen) = app.primary_monitor()? {
-        let area = screen.work_area();
-        let scale = screen.scale_factor();
-        let x = area.position.x + (area.size.width as i32 - (368. * scale).round() as i32).max(0);
-        let y = area.position.y + (area.size.height as i32 - (492. * scale).round() as i32).max(0);
-        window.set_position(tauri::PhysicalPosition::new(x, y))?;
+    place_flyout(app, &window, FLYOUT_DEFAULT_HEIGHT)?;
+    // The page calls fit_flyout once its controls have rendered, which shows the
+    // window at its content height. Show it anyway if that never arrives.
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        if matches!(window.is_visible(), Ok(false)) {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    });
+    Ok(())
+}
+
+const FLYOUT_WIDTH: f64 = 356.;
+const FLYOUT_DEFAULT_HEIGHT: f64 = 480.;
+const FLYOUT_MIN_HEIGHT: f64 = 160.;
+const FLYOUT_MAX_HEIGHT: f64 = 640.;
+/// Gap between the flyout and the work area's bottom-right corner.
+const FLYOUT_MARGIN: f64 = 12.;
+
+/// Clamps a requested flyout height (logical px) to what fits on screen.
+fn flyout_height(requested: f64, work_area_height: f64) -> f64 {
+    let max = FLYOUT_MAX_HEIGHT
+        .min(work_area_height - 2. * FLYOUT_MARGIN)
+        .max(FLYOUT_MIN_HEIGHT);
+    if requested.is_finite() {
+        requested.clamp(FLYOUT_MIN_HEIGHT, max)
+    } else {
+        FLYOUT_DEFAULT_HEIGHT.min(max)
     }
-    window.show()?;
-    window.set_focus()
+}
+
+/// Sizes the flyout and anchors it to the bottom-right of the primary work area.
+fn place_flyout<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    window: &tauri::WebviewWindow<R>,
+    requested: f64,
+) -> tauri::Result<()> {
+    let Some(screen) = app.primary_monitor()? else {
+        return window.set_size(tauri::LogicalSize::new(FLYOUT_WIDTH, requested));
+    };
+    let area = screen.work_area();
+    let scale = screen.scale_factor();
+    let height = flyout_height(requested, area.size.height as f64 / scale);
+    window.set_size(tauri::LogicalSize::new(FLYOUT_WIDTH, height))?;
+    let px = |logical: f64| (logical * scale).round() as i32;
+    let x = area.position.x + (area.size.width as i32 - px(FLYOUT_WIDTH + FLYOUT_MARGIN)).max(0);
+    let y = area.position.y + (area.size.height as i32 - px(height + FLYOUT_MARGIN)).max(0);
+    window.set_position(tauri::PhysicalPosition::new(x, y))
+}
+
+/// Called by the flyout page with its content height; resizes and shows it.
+#[tauri::command]
+pub async fn fit_flyout(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    height: f64,
+) -> Result<(), &'static str> {
+    if window.label() != "flyout" {
+        return Err("invalid_window_kind");
+    }
+    let shown = place_flyout(&app, &window, height).and_then(|()| {
+        if !window.is_visible()? {
+            window.show()?;
+            window.set_focus()?;
+        }
+        Ok(())
+    });
+    shown.map_err(|e| {
+        eprintln!("Failed to fit flyout: {e}");
+        "window_open_failed"
+    })
 }
 
 pub fn on_event(window: &tauri::Window, event: &WindowEvent) {
@@ -126,7 +191,9 @@ pub fn on_event(window: &tauri::Window, event: &WindowEvent) {
         let window = window.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-            if matches!(window.is_focused(), Ok(false)) {
+            // A flyout still hidden while it sizes itself has never had focus;
+            // only dismiss one the user could have clicked away from.
+            if matches!(window.is_visible(), Ok(true)) && matches!(window.is_focused(), Ok(false)) {
                 let _ = window.close();
             }
         });
@@ -144,6 +211,8 @@ mod tests {
             ("main", "/?view=control"),
             ("studio", "/?view=devices"),
             ("flyout", "/flyout"),
+            ("automate", "/?view=automate"),
+            ("settings", "/?view=settings"),
             ("update", "/?view=settings/update"),
             ("https://example.org", "/"),
         ] {
@@ -175,6 +244,21 @@ mod tests {
                 serde_json::json!({"View": view})
             );
         }
+    }
+
+    #[test]
+    fn flyout_height_fits_the_screen() {
+        assert_eq!(flyout_height(300., 1040.), 300.);
+        assert_eq!(flyout_height(40., 1040.), FLYOUT_MIN_HEIGHT);
+        assert_eq!(flyout_height(2000., 1040.), FLYOUT_MAX_HEIGHT);
+        // A short work area caps the flyout below the usual maximum.
+        assert_eq!(flyout_height(600., 500.), 500. - 2. * FLYOUT_MARGIN);
+        assert_eq!(flyout_height(600., 100.), FLYOUT_MIN_HEIGHT);
+        assert_eq!(flyout_height(f64::NAN, 1040.), FLYOUT_DEFAULT_HEIGHT);
+        assert_eq!(
+            flyout_height(f64::INFINITY, 400.),
+            400. - 2. * FLYOUT_MARGIN
+        );
     }
 
     #[test]

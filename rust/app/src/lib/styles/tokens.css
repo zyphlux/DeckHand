@@ -10,6 +10,9 @@
   --bg-surface: #1B1E23;
   --bg-raised: #23272F;
   --bg-inset: #0E1013;
+  /* Rows, item cards and inputs inside a panel. Same as inset in the dark
+     console; the light theme lifts them so panels don't read as muddy wells. */
+  --bg-nested: #0E1013;
   --bg-hover: #2B303A;
 
   /* Hardware module surface differentiation */
@@ -116,6 +119,12 @@
   --sp-6: 24px;
   --touch-min: 40px;
 
+  /* ---- Layout ---- */
+  /* Every main view centres one column this wide (padding included), so all
+     views share a left edge when the window is wider than this. */
+  --content-max: 1000px;
+  --content-pad: 16px;
+
   /* ---- Tiered Radii ---- */
   --radius-panel: 12px;
   --radius-tile: 10px;
@@ -139,8 +148,9 @@
   --bg-canvas: #E4E2DC;
   --bg-surface: #F6F5F1;
   --bg-raised: #FFFFFF;
-  --bg-inset: #D8D5CD;
-  --bg-hover: #EDEBE5;
+  --bg-inset: #E2DFD8;
+  --bg-nested: #FFFFFF;
+  --bg-hover: #EFEDE8;
 
   --bg-tile-fader: #EEEDE7;
   --bg-tile-button: #FCFBF8;
@@ -150,7 +160,7 @@
   --key-lip: rgba(22, 24, 28, 0.12);
   --bay-shadow: rgba(22, 24, 28, 0.07);
 
-  --border-subtle: #CECBC2;
+  --border-subtle: #D7D4CC;
   --border-strong: #AFAEA4;
   --edge-highlight: rgba(255, 255, 255, 0.8);
 
@@ -334,6 +344,32 @@ a {
   border-color: var(--accent-solid-hover);
 }
 
+/* Tinted run/apply button for lists, where a column of solid primaries would
+   shout. Turns solid on hover so the action still reads as primary. */
+.btn--soft {
+  background: var(--accent-tint);
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.btn--soft:hover:not(:disabled) {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: var(--accent-on-solid);
+}
+
+.btn--sm {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: var(--type-caption);
+}
+
+.btn--sm.btn--icon {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+}
+
 .btn--ghost {
   background: transparent;
   border-color: transparent;
@@ -362,6 +398,27 @@ a {
   min-width: var(--touch-min);
   height: var(--touch-min);
   padding: 0;
+}
+
+/* Secondary icon buttons (pins) beside a row: dimmed until the row is in use,
+   and compact so they don't add height to a label line. */
+.quiet-tools .btn--icon {
+  opacity: 0.5;
+  transition: opacity var(--dur-snap) var(--ease-snap);
+}
+
+.quiet-tools:hover .btn--icon,
+.quiet-tools .btn--icon:focus-visible,
+.quiet-tools .btn--icon[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.fader-block__label.quiet-tools .btn--icon {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  margin: -6px -6px -6px 0;
 }
 
 .btn--muted-active {
@@ -480,7 +537,7 @@ a {
   padding: 8px 10px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-subtle);
-  background: var(--bg-inset);
+  background: var(--bg-nested);
   color: var(--text-primary);
   font-size: var(--type-body);
   transition: border-color var(--dur-snap) var(--ease-snap);

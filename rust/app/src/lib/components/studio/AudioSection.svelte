@@ -62,7 +62,19 @@
       await appStore.sendCommand("audio.input.mute.set", null, input.Muted ? 0 : 1);
     });
   }
+
+  /** Windows names endpoints "Speakers (Realtek USB Audio)"; the driver part is secondary. */
+  function splitDeviceName(name: string): [string, string] {
+    const match = /^(.+?)\s*\(([^()]+)\)$/.exec(name);
+    return match ? [match[1], match[2]] : [name, ""];
+  }
 </script>
+
+{#snippet deviceName(name: string, [main, driver] = splitDeviceName(name))}
+  <span class="device-name" title={name}>
+    {main}{#if driver}<span class="device-name__driver">{driver}</span>{/if}
+  </span>
+{/snippet}
 
 <div class="studio-grid">
   <!-- Output audio panel -->
@@ -73,12 +85,34 @@
           <Icon name="output-volume" />
         </span>
         <h3 class="panel__title">{t("studio.audio.outputTitle")}</h3>
+        {#if audio.Muted}
+          <span class="tag tag--danger">{t("studio.audio.muted")}</span>
+        {:else}
+          <span class="tag tag--accent">{t("studio.audio.defaultChannel")}</span>
+        {/if}
       </div>
-      {#if audio.Muted}
-        <span class="tag tag--danger">{t("studio.audio.muted")}</span>
-      {:else}
-        <span class="tag tag--accent">{t("studio.audio.defaultChannel")}</span>
-      {/if}
+      <!-- Pins for the whole list sit with the panel title; per-device pins sit on each row. -->
+      <div class="panel__tools">
+        {#if audio.Devices.length > 0}
+          <PinButton
+            iconOnly
+            kind="output-picker"
+            target={null}
+            displayTitle={t("kinds.output-picker.label")}
+            label={t("addFlow.pinOutputPicker")}
+          />
+        {/if}
+        {#if audio.Devices.length >= 2 && defaultOut && !audio.Error}
+          <PinButton
+            iconOnly
+            kind="audio-cycle"
+            target={null}
+            displayTitle={t("kinds.audio-cycle.label")}
+            label={t("studio.audio.pinCycleOutput")}
+            icon="audio-cycle"
+          />
+        {/if}
+      </div>
     </div>
 
     {#if audio.Error}
@@ -90,7 +124,7 @@
 
     <div class="device-list" role="radiogroup" aria-label={t("studio.audio.outputDevicesAria")}>
       {#each audio.Devices as dev (dev.Id)}
-        <div class="device-row">
+        <div class="device-row quiet-tools">
           <button
             type="button"
             class={["device-select", { "is-current": dev.IsDefault }]}
@@ -102,7 +136,7 @@
             }}
           >
             <span class="device-radio" aria-hidden="true"></span>
-            <span class="device-name">{dev.Name}</span>
+            {@render deviceName(dev.Name)}
             {#if dev.IsDefault}
               <span class="tag tag--accent">{t("studio.audio.current")}</span>
             {/if}
@@ -115,9 +149,16 @@
 
     {#if defaultOut && !audio.Error}
       <div class="fader-block">
-        <div class="fader-block__label">
+        <div class="fader-block__label quiet-tools">
           <span>{t("studio.audio.masterVolume")}</span>
           <span class="fader-block__device">{defaultOut.Name}</span>
+          <PinButton
+            iconOnly
+            kind="output-volume"
+            target={null}
+            displayTitle={t("kinds.output-volume.label")}
+            label={t("studio.audio.pinMasterVolume")}
+          />
         </div>
         <Fader
           label={t("studio.audio.masterVolume")}
@@ -139,45 +180,9 @@
           <Icon name={audio.Muted ? "output-volume" : "mute"} size="sm" />
           <span>{audio.Muted ? t("studio.audio.unmuteOutput") : t("studio.audio.muteOutput")}</span>
         </button>
-
-        <PinButton
-          kind="output-volume"
-          target={null}
-          displayTitle={t("kinds.output-volume.label")}
-          label={t("studio.audio.pinMasterVolume")}
-        />
-
-        {#if audio.Devices.length > 0}
-          <PinButton
-            kind="output-picker"
-            target={null}
-            displayTitle={t("kinds.output-picker.label")}
-            label={t("addFlow.pinOutputPicker")}
-          />
-        {/if}
-
-        {#if audio.Devices.length >= 2}
-          <PinButton
-            kind="audio-cycle"
-            target={null}
-            displayTitle={t("kinds.audio-cycle.label")}
-            label={t("studio.audio.pinCycleOutput")}
-            icon="audio-cycle"
-          />
-        {/if}
       </div>
     {:else}
       <p class="notice-inline">{t("studio.audio.noDefaultOutput")}</p>
-      {#if audio.Devices.length > 0}
-        <div class="action-bar">
-          <PinButton
-            kind="output-picker"
-            target={null}
-            displayTitle={t("kinds.output-picker.label")}
-            label={t("addFlow.pinOutputPicker")}
-          />
-        </div>
-      {/if}
     {/if}
   </article>
 
@@ -189,13 +194,24 @@
           <Icon name="input-volume" />
         </span>
         <h3 class="panel__title">{t("studio.audio.micTitle")}</h3>
+        {#if !input || !defaultMic}
+          <span class="tag">{t("studio.audio.noDevice")}</span>
+        {:else if input.Muted}
+          <span class="tag tag--danger">{t("studio.audio.muted")}</span>
+        {:else}
+          <span class="tag tag--sage">{t("studio.audio.active")}</span>
+        {/if}
       </div>
-      {#if !input || !defaultMic}
-        <span class="tag">{t("studio.audio.noDevice")}</span>
-      {:else if input.Muted}
-        <span class="tag tag--danger">{t("studio.audio.muted")}</span>
-      {:else}
-        <span class="tag tag--sage">{t("studio.audio.active")}</span>
+      {#if input && input.Devices.length > 0}
+        <div class="panel__tools">
+          <PinButton
+            iconOnly
+            kind="input-picker"
+            target={null}
+            displayTitle={t("kinds.input-picker.label")}
+            label={t("addFlow.pinInputPicker")}
+          />
+        </div>
       {/if}
     </div>
 
@@ -211,7 +227,7 @@
 
       <div class="device-list" role="radiogroup" aria-label={t("studio.audio.micDevicesAria")}>
         {#each input.Devices as dev (dev.Id)}
-          <div class="device-row">
+          <div class="device-row quiet-tools">
             <button
               type="button"
               class={["device-select", { "is-current": dev.IsDefault }]}
@@ -223,7 +239,7 @@
               }}
             >
               <span class="device-radio" aria-hidden="true"></span>
-              <span class="device-name">{dev.Name}</span>
+              {@render deviceName(dev.Name)}
               {#if dev.IsDefault}
                 <span class="tag tag--sage">{t("studio.audio.current")}</span>
               {/if}
@@ -242,9 +258,16 @@
 
       {#if defaultMic && !input.Error}
         <div class="fader-block">
-          <div class="fader-block__label">
+          <div class="fader-block__label quiet-tools">
             <span>{t("studio.audio.inputVolume")}</span>
             <span class="fader-block__device">{defaultMic.Name}</span>
+            <PinButton
+              iconOnly
+              kind="input-volume"
+              target={null}
+              displayTitle={t("kinds.input-volume.label")}
+              label={t("addFlow.pinMicVolume")}
+            />
           </div>
           <Fader
             label={t("studio.audio.inputVolume")}
@@ -266,31 +289,6 @@
             <Icon name={input.Muted ? "input-volume" : "mic-off"} size="sm" />
             <span>{input.Muted ? t("studio.audio.unmuteMic") : t("studio.audio.muteMic")}</span>
           </button>
-
-          <PinButton
-            kind="input-volume"
-            target={null}
-            displayTitle={t("kinds.input-volume.label")}
-            label={t("addFlow.pinMicVolume")}
-          />
-
-          {#if input.Devices.length > 0}
-            <PinButton
-              kind="input-picker"
-              target={null}
-              displayTitle={t("kinds.input-picker.label")}
-              label={t("addFlow.pinInputPicker")}
-            />
-          {/if}
-        </div>
-      {:else if input.Devices.length > 0}
-        <div class="action-bar">
-          <PinButton
-            kind="input-picker"
-            target={null}
-            displayTitle={t("kinds.input-picker.label")}
-            label={t("addFlow.pinInputPicker")}
-          />
         </div>
       {/if}
     {/if}
@@ -306,12 +304,15 @@
         <h3 class="panel__title">{t("devices.audio.appVolumesTitle")}</h3>
       </div>
 
-      <PinButton
-        kind="mixer"
-        target={null}
-        displayTitle={t("kinds.mixer.label")}
-        label={t("devices.audio.pinMixer")}
-      />
+      <div class="panel__tools">
+        <PinButton
+          iconOnly
+          kind="mixer"
+          target={null}
+          displayTitle={t("kinds.mixer.label")}
+          label={t("devices.audio.pinMixer")}
+        />
+      </div>
     </div>
 
     {#if apps.length === 0}
@@ -319,7 +320,7 @@
     {:else}
       <div class="app-mixer-list">
         {#each apps as app (app.Id)}
-          <div class="app-mixer-item">
+          <div class="app-mixer-item quiet-tools">
             <div class="app-mixer-item__row">
               <MixerRow {app} showValue={true} disabled={false} />
             </div>
@@ -400,6 +401,14 @@
     min-width: 0;
   }
 
+  .panel__tools {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin: -8px -8px -8px 0;
+  }
+
+
   .panel__icon {
     display: inline-flex;
     color: var(--text-secondary);
@@ -447,7 +456,7 @@
     padding: 0 12px;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     display: flex;
     align-items: center;
     gap: 10px;
@@ -499,6 +508,13 @@
     text-overflow: ellipsis;
   }
 
+  .device-name__driver {
+    margin-left: 8px;
+    font-size: var(--type-caption);
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+
   .fader-block {
     display: flex;
     flex-direction: column;
@@ -517,6 +533,8 @@
   }
 
   .fader-block__device {
+    margin-left: auto;
+    min-width: 0;
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
@@ -536,7 +554,7 @@
     flex-direction: column;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     --ctrl-accent: var(--tile-blue);
     --ctrl-solid: var(--tile-blue-solid);
   }

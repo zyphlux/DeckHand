@@ -497,7 +497,7 @@
     align-items: center;
     gap: 8px;
     padding: 0 12px;
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     border: 1px solid var(--border-subtle);
     border-radius: 8px;
     color: var(--text-muted);
