@@ -123,8 +123,8 @@
   bind:this={triggerEl}
   type="button"
   class={["btn", "btn--ghost", { "btn--icon": iconOnly, "is-open": open }]}
-  title={iconOnly ? t("common.pinToDeck") : undefined}
-  aria-label={iconOnly ? t("common.pinNamedToDeck", { name: displayTitle }) : undefined}
+  title={iconOnly ? label || t("common.pinToDeck") : undefined}
+  aria-label={iconOnly ? label || t("common.pinNamedToDeck", { name: displayTitle }) : undefined}
   aria-haspopup="menu"
   aria-expanded={open}
   disabled={disabled || loadingDeck}

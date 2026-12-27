@@ -138,7 +138,7 @@
     padding: 0 26px 0 26px;
     border-radius: 6px;
     border: 1px solid var(--border-subtle);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     color: var(--text-primary);
     font-size: var(--type-caption);
   }
@@ -173,9 +173,9 @@
   }
 
   .automate-content {
-    max-width: 1000px;
+    max-width: var(--content-max);
     margin: 0 auto;
-    padding: 16px 16px 36px;
+    padding: var(--content-pad) var(--content-pad) 36px;
     display: flex;
     flex-direction: column;
     gap: 24px;

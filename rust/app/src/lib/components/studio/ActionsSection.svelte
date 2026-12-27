@@ -195,21 +195,23 @@
       <div class="item-list">
         {#each actionItems as { act, keys } (act.Id)}
           <div class={["item-card", { "is-editing": editingId === act.Id }]}>
-            <div class="item-card__title">{act.Name}</div>
-            {#if keys.length > 0}
-              <div class="keycap-row">
-                {#each keys as k}
-                  <span class="keycap">{k}</span>
-                {/each}
-              </div>
-            {:else}
-              <div class="item-card__path">{act.Target}</div>
-            {/if}
+            <div class="item-card__body">
+              <div class="item-card__title">{act.Name}</div>
+              {#if keys.length > 0}
+                <div class="keycap-row">
+                  {#each keys as k}
+                    <span class="keycap">{k}</span>
+                  {/each}
+                </div>
+              {:else}
+                <div class="item-card__path">{act.Target}</div>
+              {/if}
+            </div>
 
             <div class="item-card__actions">
               <button
                 type="button"
-                class="btn btn--primary"
+                class="btn btn--soft btn--sm"
                 disabled={busy}
                 onclick={() => void runAction(act)}
               >
@@ -218,7 +220,7 @@
               </button>
               <button
                 type="button"
-                class="btn btn--ghost btn--icon"
+                class="btn btn--ghost btn--icon btn--sm"
                 title={t("common.edit")}
                 aria-label={`${t("common.edit")} ${act.Name}`}
                 disabled={busy}
@@ -231,7 +233,7 @@
                 type="button"
                 class={[
                   "btn",
-                  deleteConfirm.isArmed(act.Id) ? "btn--danger" : "btn--ghost btn--icon",
+                  deleteConfirm.isArmed(act.Id) ? "btn--danger btn--sm" : "btn--ghost btn--icon btn--sm",
                 ]}
                 title={t("studio.actions.deleteTitle")}
                 aria-label={t("common.deleteNamed", { name: act.Name })}
@@ -379,13 +381,22 @@
   }
 
   .item-card {
-    padding: 12px 14px;
+    padding: 10px 10px 10px 14px;
     border-radius: var(--radius-control);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     border: 1px solid var(--border-subtle);
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
+  .item-card__body {
+    flex: 1 1 96px;
+    min-width: 0;
+    display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
   }
 
   .item-card.is-editing {
@@ -414,11 +425,21 @@
   }
 
   .item-card__actions {
+    margin-left: auto;
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 2px;
+    gap: 2px;
+  }
+
+  .item-card__actions > :first-child {
+    margin-right: 4px;
+  }
+
+  .item-card__actions :global(.btn--icon) {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
   }
 
   .keycap { max-width: 100%; overflow: hidden; }

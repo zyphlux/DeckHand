@@ -1474,7 +1474,7 @@
     padding: 0 10px;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     color: var(--text-secondary);
     font-size: var(--type-caption);
     font-weight: 500;
@@ -1504,7 +1504,7 @@
     height: 36px;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1565,7 +1565,7 @@
     padding: 4px 8px;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     color: var(--text-secondary);
     display: inline-flex;
     align-items: center;
@@ -1630,7 +1630,7 @@
   .coord-details {
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     padding: 8px 10px;
   }
 

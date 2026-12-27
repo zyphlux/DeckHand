@@ -1343,7 +1343,7 @@
     min-width: 0;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 12px;
+    padding: var(--content-pad);
   }
 
   .control-canvas-wrap.has-bottom-sheet {

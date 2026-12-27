@@ -99,7 +99,7 @@
 <style>
   .steps { min-width: 0; }
   h4 { margin: 12px 0 4px; color: var(--text-secondary); }
-  .step { padding: 4px 8px; background: var(--bg-inset); border-bottom: 1px solid var(--border-subtle); }
+  .step { padding: 4px 8px; background: var(--bg-nested); border-bottom: 1px solid var(--border-subtle); }
   .missing { border-left: 2px solid var(--ochre); }
   .warning { color: var(--ochre); overflow-wrap: anywhere; }
   .line, label, .buttons { display: flex; align-items: center; }
