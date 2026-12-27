@@ -7,6 +7,7 @@ pub mod comms_sync;
 pub mod display;
 pub mod metrics;
 pub mod shortcuts;
+pub mod update;
 
 mod media;
 mod power;

@@ -242,3 +242,24 @@ export interface UiSettings {
 export interface UiSettingsView extends UiSettings {
   EffectiveLanguage: UiLocale;
 }
+
+/** A GitHub release as cached in update-check.json. */
+export interface UpdateRelease {
+  Tag: string;
+  Name: string;
+  Url: string;
+  Notes: string;
+  Prerelease: boolean;
+  PublishedAt: string | null;
+}
+
+export interface UpdateView {
+  Current: string;
+  /** Automatic checks by the tray host. */
+  Enabled: boolean;
+  /** Unix milliseconds of the last successful check. */
+  CheckedAt: number | null;
+  Latest: UpdateRelease | null;
+  /** Latest is newer than Current. */
+  Available: boolean;
+}

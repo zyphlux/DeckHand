@@ -18,6 +18,8 @@ impl<'a> Destination<'a> {
             Some("studio") => Self::Main(Some("devices")),
             Some("main") => Self::Main(Some("control")),
             Some("flyout") => Self::Flyout,
+            // The tray's update balloon.
+            Some("update") => Self::Main(Some("settings/update")),
             _ => Self::Main(None),
         }
     }
@@ -142,6 +144,7 @@ mod tests {
             ("main", "/?view=control"),
             ("studio", "/?view=devices"),
             ("flyout", "/flyout"),
+            ("update", "/?view=settings/update"),
             ("https://example.org", "/"),
         ] {
             assert_eq!(

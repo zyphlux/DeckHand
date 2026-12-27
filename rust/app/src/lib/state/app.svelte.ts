@@ -10,6 +10,7 @@ import type {
   UiLocale,
   UiSettingsView,
   UiThemeSetting,
+  UpdateView,
 } from "$lib/api/types";
 import { getKindLabel } from "$lib/deck/rules";
 import { pinControlToPage } from "$lib/deck/pin";
@@ -114,6 +115,8 @@ class AppStore {
   toastError = $state<boolean>(false);
   toastVisible = $state<boolean>(false);
   toastActions = $state<ToastAction[]>([]);
+  update = $state<UpdateView | null>(null);
+  updateChecking = $state<boolean>(false);
 
   readonly deckSession: DeckSession;
 
@@ -407,6 +410,55 @@ class AppStore {
     }
     this.toastVisible = false;
     this.toastActions = [];
+  }
+
+  /** Reads the tray host's cached check. Main window only: reading marks the release as seen. */
+  async loadUpdate(): Promise<void> {
+    try {
+      this.update = await getClient().updateStatus();
+    } catch {
+      // No cache yet or no data folder: Settings offers a manual check.
+    }
+  }
+
+  async checkUpdate(): Promise<void> {
+    if (this.updateChecking) return;
+    this.updateChecking = true;
+    try {
+      this.update = await getClient().updateCheck();
+      if (!this.update.Available) {
+        this.showToast(t("update.upToDateToast"));
+      }
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("update.checkFailed"),
+        true
+      );
+    } finally {
+      this.updateChecking = false;
+    }
+  }
+
+  async setUpdateEnabled(enabled: boolean): Promise<void> {
+    try {
+      this.update = await getClient().updateSetEnabled(enabled);
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("errors.operationFailed"),
+        true
+      );
+    }
+  }
+
+  async openUpdate(): Promise<void> {
+    try {
+      await getClient().updateOpen();
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("errors.operationFailed"),
+        true
+      );
+    }
   }
 
   async bootstrap(): Promise<void> {

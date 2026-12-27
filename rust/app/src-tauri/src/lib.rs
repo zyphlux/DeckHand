@@ -2,6 +2,7 @@ mod host;
 mod launcher;
 #[cfg(test)]
 mod tests;
+mod update;
 mod windows;
 
 use deckhand_core::{
@@ -191,7 +192,11 @@ pub fn run() {
             launcher::apps_list,
             launcher::app_icon,
             launcher::system_tools,
-            launcher::pick_launch_target
+            launcher::pick_launch_target,
+            update::update_status,
+            update::update_check,
+            update::update_set_enabled,
+            update::update_open
         ])
         .run(context)
         .expect("无法启动 DeckHand");

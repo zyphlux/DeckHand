@@ -74,6 +74,17 @@ export function formatTimeLong(date: Date): string {
   }).format(date);
 }
 
+/** Format a date and time of day, e.g. for the last update check. */
+export function formatDateTime(date: Date): string {
+  return new Intl.DateTimeFormat(currentLocale, {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+}
+
 /** Format compact month/day + short weekday for the clock widget. */
 export function formatDateShort(date: Date): string {
   return new Intl.DateTimeFormat(currentLocale, {
@@ -265,6 +276,14 @@ const HOST_MESSAGES_EN: Record<string, string> = {
   "场景未找到或已删除": "Scene not found or deleted",
   "命令执行失败": "Command failed",
   "无法读取主机状态": "Unable to read host state",
+  "后台任务失败": "Background task failed",
+  "检查更新过于频繁，请稍后再试": "Too many update checks. Try again later.",
+  "更新信息过大": "Update response was too large",
+  "无法解析更新信息": "Couldn't read the update response",
+  "无法保存更新检查结果": "Couldn't save the update check result",
+  "无法保存更新设置": "Couldn't save update settings",
+  "更新链接无效": "Invalid update link",
+  "无法打开浏览器": "Couldn't open the browser",
 };
 
 const HOST_PREFIXES_EN: ReadonlyArray<readonly [string, string]> = [
@@ -284,6 +303,14 @@ const HOST_PREFIXES_EN: ReadonlyArray<readonly [string, string]> = [
   ["Windows 拒绝 SDR 白电平设置：", "Windows rejected SDR white level change: "],
   ["无法切换 HDR：", "Unable to toggle HDR: "],
   ["亮度写入失败：", "Failed to write brightness: "],
+  ["无法初始化网络：", "Network unavailable: "],
+  ["无法设置网络超时：", "Network unavailable: "],
+  ["无法连接更新服务器：", "Couldn't reach the update server: "],
+  ["无法创建网络请求：", "Couldn't create the request: "],
+  ["更新服务器没有响应：", "The update server didn't respond: "],
+  ["无法读取服务器响应：", "Couldn't read the server response: "],
+  ["读取更新信息失败：", "Couldn't read the update response: "],
+  ["更新服务器返回错误：", "The update server returned an error: "],
 ];
 
 const CODE_FALLBACKS_EN: Record<string, string> = {

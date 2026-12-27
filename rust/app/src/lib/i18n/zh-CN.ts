@@ -545,6 +545,27 @@ export const zhCN = {
     keepExistingSteps: "仅修改名称与关联的快捷操作",
   },
 
+  update: {
+    title: "软件更新",
+    current: "当前版本 {version}",
+    upToDate: "已是最新版本",
+    available: "{tag} 可以更新",
+    preview: "预览版",
+    neverChecked: "尚未检查",
+    checkedAt: "上次检查：{time}",
+    check: "检查更新",
+    checking: "正在检查…",
+    open: "前往下载",
+    notesLabel: "更新内容",
+    noNotes: "这个版本没有填写更新说明。",
+    autoLabel: "自动检查更新",
+    autoDesc: "每 6 小时向 GitHub 查询一次，有新版本时在托盘弹出提醒。不会自动下载或安装。",
+    upgradeHint: "下载安装包后直接运行即可覆盖升级，布局和设置都会保留。",
+    upToDateToast: "已是最新版本",
+    checkFailed: "检查更新失败",
+    navBadge: "有新版本",
+  },
+
   settings: {
     title: "设置",
     appearanceTitle: "语言与外观",

@@ -543,6 +543,27 @@ export const en = {
     keepExistingSteps: "Keep existing device steps, update name & actions only",
   },
 
+  update: {
+    title: "Software update",
+    current: "Version {version}",
+    upToDate: "You're up to date",
+    available: "{tag} is available",
+    preview: "Preview",
+    neverChecked: "Not checked yet",
+    checkedAt: "Last checked {time}",
+    check: "Check for updates",
+    checking: "Checking…",
+    open: "Download",
+    notesLabel: "What's new",
+    noNotes: "This release has no notes.",
+    autoLabel: "Check automatically",
+    autoDesc: "Asks GitHub every 6 hours and shows a tray notification when a new version is out. Nothing is downloaded or installed for you.",
+    upgradeHint: "Run the downloaded installer to upgrade in place. Your layout and settings are kept.",
+    upToDateToast: "You're up to date",
+    checkFailed: "Couldn't check for updates",
+    navBadge: "Update available",
+  },
+
   settings: {
     title: "Settings",
     appearanceTitle: "Language & appearance",

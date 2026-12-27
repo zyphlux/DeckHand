@@ -665,6 +665,7 @@ version = "0.1.0"
 dependencies = [
  "deckhand-core",
  "deckhand-win",
+ "serde_json",
  "tempfile",
  "time",
  "uuid",

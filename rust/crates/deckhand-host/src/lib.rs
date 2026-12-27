@@ -3,6 +3,7 @@ mod pipe;
 mod push;
 mod runtime;
 mod tray;
+mod update;
 pub use runtime::run;
 
 use std::{

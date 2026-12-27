@@ -19,6 +19,7 @@ import type {
   UiSettings,
   UiSettingsView,
   UiThemeSetting,
+  UpdateView,
 } from "$lib/api/types";
 import {
   cleanProfile,
@@ -54,6 +55,13 @@ export interface DeckHandClient {
   loadUiSettings(): Promise<UiSettingsView>;
   saveUiSettings(settings: UiSettings): Promise<void>;
   onUiSettings(cb: (settings: UiSettingsView) => void): Promise<() => void>;
+  /** Cached release check; never touches the network. */
+  updateStatus(): Promise<UpdateView>;
+  /** Asks GitHub now. */
+  updateCheck(): Promise<UpdateView>;
+  updateSetEnabled(enabled: boolean): Promise<UpdateView>;
+  /** Opens the latest release page in the browser. */
+  updateOpen(): Promise<void>;
 }
 
 const UI_SETTINGS_STORAGE_KEY = "deckhand.ui-settings";
@@ -761,6 +769,47 @@ export class MockClient implements DeckHandClient {
     };
   }
 
+  private update: UpdateView = {
+    Current: "0.1.0",
+    Enabled: true,
+    CheckedAt: null,
+    Latest: null,
+    Available: false,
+  };
+
+  async updateStatus(): Promise<UpdateView> {
+    return { ...this.update };
+  }
+
+  async updateCheck(): Promise<UpdateView> {
+    await sleep(600);
+    this.update = {
+      ...this.update,
+      CheckedAt: Date.now(),
+      Latest: {
+        Tag: "v0.2.0",
+        Name: "DeckHand v0.2.0 (preview)",
+        Url: "https://github.com/zyphlux/DeckHand/releases/tag/v0.2.0",
+        Notes: "- 场景支持步骤列表\n- 托盘面板可自定义页面\n- 修复若干问题",
+        Prerelease: true,
+        PublishedAt: new Date().toISOString(),
+      },
+      Available: true,
+    };
+    return { ...this.update };
+  }
+
+  async updateSetEnabled(enabled: boolean): Promise<UpdateView> {
+    this.update = { ...this.update, Enabled: enabled };
+    return { ...this.update };
+  }
+
+  async updateOpen(): Promise<void> {
+    if (typeof window !== "undefined") {
+      window.open(this.update.Latest?.Url ?? "https://github.com/zyphlux/DeckHand/releases");
+    }
+  }
+
   async send(
     type: string,
     resourceId: string | null = null,
@@ -1240,6 +1289,22 @@ export class TauriClient implements DeckHandClient {
 
   async onUiSettings(cb: (settings: UiSettingsView) => void): Promise<() => void> {
     return await listen<UiSettingsView>("deckhand://ui-settings", ({ payload }) => cb(payload));
+  }
+
+  async updateStatus(): Promise<UpdateView> {
+    return native<UpdateView>("update_status");
+  }
+
+  async updateCheck(): Promise<UpdateView> {
+    return native<UpdateView>("update_check");
+  }
+
+  async updateSetEnabled(enabled: boolean): Promise<UpdateView> {
+    return native<UpdateView>("update_set_enabled", { enabled });
+  }
+
+  async updateOpen(): Promise<void> {
+    await native<void>("update_open");
   }
 }
 
