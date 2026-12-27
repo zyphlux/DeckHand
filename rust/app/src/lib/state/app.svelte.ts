@@ -117,6 +117,10 @@ class AppStore {
   toastActions = $state<ToastAction[]>([]);
   update = $state<UpdateView | null>(null);
   updateChecking = $state<boolean>(false);
+  /** Download progress 0..1 while installing; null when idle. */
+  updateProgress = $state<number | null>(null);
+  /** The download is done and the installer is taking over. */
+  updateHandingOver = $state<boolean>(false);
 
   readonly deckSession: DeckSession;
 
@@ -447,6 +451,39 @@ class AppStore {
         err instanceof Error ? hostError(null, err.message) : t("errors.operationFailed"),
         true
       );
+    }
+  }
+
+  async setUpdateBeta(beta: boolean): Promise<void> {
+    try {
+      this.update = await getClient().updateSetBeta(beta);
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("errors.operationFailed"),
+        true
+      );
+    }
+  }
+
+  async installUpdate(): Promise<void> {
+    if (this.updateProgress !== null || this.updateHandingOver) return;
+    this.updateProgress = 0;
+    const client = getClient();
+    const unlisten = await client.onUpdateProgress(({ Received, Total }) => {
+      if (Total > 0) this.updateProgress = Math.min(1, Received / Total);
+    });
+    try {
+      await client.updateInstall();
+      // The installer now closes this app and reopens it on the new version.
+      this.updateHandingOver = true;
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? hostError(null, err.message) : t("update.installFailed"),
+        true
+      );
+    } finally {
+      unlisten();
+      this.updateProgress = null;
     }
   }
 

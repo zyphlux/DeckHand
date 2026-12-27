@@ -19,6 +19,7 @@ import type {
   UiSettings,
   UiSettingsView,
   UiThemeSetting,
+  UpdateProgress,
   UpdateView,
 } from "$lib/api/types";
 import {
@@ -60,6 +61,10 @@ export interface DeckHandClient {
   /** Asks GitHub now. */
   updateCheck(): Promise<UpdateView>;
   updateSetEnabled(enabled: boolean): Promise<UpdateView>;
+  updateSetBeta(beta: boolean): Promise<UpdateView>;
+  /** Downloads and starts the installer; the app then closes and reopens updated. */
+  updateInstall(): Promise<void>;
+  onUpdateProgress(cb: (progress: UpdateProgress) => void): Promise<() => void>;
   /** Opens the latest release page in the browser. */
   updateOpen(): Promise<void>;
 }
@@ -772,6 +777,7 @@ export class MockClient implements DeckHandClient {
   private update: UpdateView = {
     Current: "0.1.4",
     Enabled: true,
+    Beta: false,
     CheckedAt: null,
     Latest: null,
     Available: false,
@@ -793,6 +799,11 @@ export class MockClient implements DeckHandClient {
         Notes: "- 场景支持步骤列表\n- 托盘面板可自定义页面\n- 修复若干问题",
         Prerelease: true,
         PublishedAt: new Date().toISOString(),
+        Installer: {
+          Name: "DeckHand_0.2.0_x64-setup.exe",
+          Url: "https://github.com/zyphlux/DeckHand/releases/download/v0.2.0/DeckHand_0.2.0_x64-setup.exe",
+          Size: 1748001,
+        },
       },
       Available: true,
     };
@@ -802,6 +813,30 @@ export class MockClient implements DeckHandClient {
   async updateSetEnabled(enabled: boolean): Promise<UpdateView> {
     this.update = { ...this.update, Enabled: enabled };
     return { ...this.update };
+  }
+
+  async updateSetBeta(beta: boolean): Promise<UpdateView> {
+    this.update = { ...this.update, Beta: beta };
+    return { ...this.update };
+  }
+
+  private updateProgressListeners = new Set<(progress: UpdateProgress) => void>();
+
+  async updateInstall(): Promise<void> {
+    const total = this.update.Latest?.Installer?.Size ?? 0;
+    if (!this.update.Available || total <= 0) throw new Error("已是最新版本");
+    for (let step = 0; step <= 10; step++) {
+      await sleep(150);
+      const progress = { Received: Math.round((total * step) / 10), Total: total };
+      this.updateProgressListeners.forEach((cb) => cb(progress));
+    }
+  }
+
+  async onUpdateProgress(cb: (progress: UpdateProgress) => void): Promise<() => void> {
+    this.updateProgressListeners.add(cb);
+    return () => {
+      this.updateProgressListeners.delete(cb);
+    };
   }
 
   async updateOpen(): Promise<void> {
@@ -1301,6 +1336,18 @@ export class TauriClient implements DeckHandClient {
 
   async updateSetEnabled(enabled: boolean): Promise<UpdateView> {
     return native<UpdateView>("update_set_enabled", { enabled });
+  }
+
+  async updateSetBeta(beta: boolean): Promise<UpdateView> {
+    return native<UpdateView>("update_set_beta", { beta });
+  }
+
+  async updateInstall(): Promise<void> {
+    await native<void>("update_install");
+  }
+
+  async onUpdateProgress(cb: (progress: UpdateProgress) => void): Promise<() => void> {
+    return await listen<UpdateProgress>("deckhand://update-progress", ({ payload }) => cb(payload));
   }
 
   async updateOpen(): Promise<void> {
