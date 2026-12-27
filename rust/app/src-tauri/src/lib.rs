@@ -16,7 +16,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tauri::{Emitter, Manager, State};
-use windows::{Destination, open_window};
+use windows::{Destination, fit_flyout, open_window};
 
 #[tauri::command]
 async fn host_call(command: Command) -> Result<Reply, String> {
@@ -189,6 +189,7 @@ pub fn run() {
             ui_settings_load,
             ui_settings_save,
             open_window,
+            fit_flyout,
             launcher::apps_list,
             launcher::app_icon,
             launcher::system_tools,
