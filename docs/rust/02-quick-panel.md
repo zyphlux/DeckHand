@@ -161,13 +161,18 @@ There are only two windows: **main** and the tray **flyout**. The separate Studi
 
 - `--window studio` (tray, old shortcuts, single-instance) opens or focuses **main** and navigates to the Devices view.
 - `open_window(kind, view?)`: `kind` is `main` or `flyout`. `view` is one of `control | devices | automate | settings`, optionally followed by `/<section>` (e.g. `devices/audio`). Rust validates it, then either loads `/?view=…` for a new window or emits `deckhand://navigate { View }` to an existing one.
-- **Tray menu:**
+- **Tray menu** (each row has a Segoe Fluent Icons glyph):
+  - 快捷面板 / Quick panel → flyout (bold default item, same as left click)
   - 打开 DeckHand / Open DeckHand → main, control view
+  - separator
   - 设备 / Devices → main, devices view
+  - 自动化 / Automate → main, automate view
+  - 设置 / Settings → main, settings view
+  - separator + 更新到 {tag} / Update to {tag} → settings/update (only while a newer release is known)
   - separator
   - 退出 DeckHand / Quit DeckHand
 
-  Left click opens the flyout.
+  Left click opens the flyout. The menu follows the app theme (dark, light or system) and is per-monitor DPI aware.
 - **Window titles:** main is "DeckHand"; the flyout is "DeckHand". There are no Chinese strings in Rust window code.
 
 ### 8.2 Information architecture (main window)

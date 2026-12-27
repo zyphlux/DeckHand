@@ -1,4 +1,9 @@
-use crate::{push::Hub, runtime::log, wide};
+use crate::{
+    push::Hub,
+    runtime::log,
+    tray_menu::{self, Item, separator},
+    wide,
+};
 use deckhand_core::ui_settings::{UiSettings, effective_language};
 use std::{
     env, io,
@@ -67,11 +72,23 @@ enum Action {
 }
 /// The UI window argument that opens Settings at the update section.
 const UPDATE_WINDOW: &str = "update";
-fn action(id: i32) -> Option<Action> {
+// Stable command ids; 1-3 predate the larger menu.
+const ID_MAIN: u32 = 1;
+const ID_DEVICES: u32 = 2;
+const ID_EXIT: u32 = 3;
+const ID_PANEL: u32 = 4;
+const ID_AUTOMATE: u32 = 5;
+const ID_SETTINGS: u32 = 6;
+const ID_UPDATE: u32 = 7;
+fn action(id: u32) -> Option<Action> {
     match id {
-        1 => Some(Action::Open("main")),
-        2 => Some(Action::Open("studio")),
-        3 => Some(Action::Exit),
+        ID_MAIN => Some(Action::Open("main")),
+        ID_DEVICES => Some(Action::Open("studio")),
+        ID_EXIT => Some(Action::Exit),
+        ID_PANEL => Some(Action::Open("flyout")),
+        ID_AUTOMATE => Some(Action::Open("automate")),
+        ID_SETTINGS => Some(Action::Open("settings")),
+        ID_UPDATE => Some(Action::Open(UPDATE_WINDOW)),
         _ => None,
     }
 }
@@ -98,8 +115,12 @@ fn launch(dir: &Path, window: &str) {
     }
 }
 struct Labels {
+    flyout: &'static str,
     panel: &'static str,
     devices: &'static str,
+    automate: &'static str,
+    settings: &'static str,
+    update: &'static str,
     quit: &'static str,
     tip: &'static str,
     update_title: &'static str,
@@ -109,16 +130,24 @@ struct Labels {
 fn labels(dir: &Path, system: &str) -> Labels {
     match effective_language(&UiSettings::load(dir), system) {
         "zh-CN" => Labels {
+            flyout: "快捷面板",
             panel: "打开 DeckHand",
             devices: "设备",
+            automate: "自动化",
+            settings: "设置",
+            update: "更新到 {tag}",
             quit: "退出 DeckHand",
             tip: "DeckHand 快捷面板",
             update_title: "DeckHand 有新版本",
             update_body: "{tag} 已发布，点击查看更新内容。",
         },
         _ => Labels {
+            flyout: "Quick panel",
             panel: "Open DeckHand",
             devices: "Devices",
+            automate: "Automate",
+            settings: "Settings",
+            update: "Update to {tag}",
             quit: "Quit DeckHand",
             tip: "DeckHand Quick Panel",
             update_title: "DeckHand update available",
@@ -163,41 +192,48 @@ fn announce_update(icon: &mut NOTIFYICONDATAW, dir: &Path) {
     }
 }
 
-fn menu(hwnd: HWND, labels: Labels) -> Option<Action> {
-    unsafe {
-        let menu = CreatePopupMenu();
-        if menu.is_null() {
-            return None;
-        }
-        for (id, label) in [
-            (1, labels.panel),
-            (2, labels.devices),
-            (0, ""),
-            (3, labels.quit),
-        ] {
-            AppendMenuW(
-                menu,
-                if id == 0 { MF_SEPARATOR } else { MF_STRING },
-                id,
-                wide(label).as_ptr(),
-            );
-        }
-        let mut pos = POINT::default();
-        GetCursorPos(&mut pos);
-        SetForegroundWindow(hwnd);
-        let choice = TrackPopupMenu(
-            menu,
-            TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
-            pos.x,
-            pos.y,
-            0,
-            hwnd,
-            null(),
-        );
-        PostMessageW(hwnd, WM_NULL, 0, 0);
-        DestroyMenu(menu);
-        action(choice)
+/// Menu rows, grouped as: open, go to a view, pending update, quit.
+fn menu_items(labels: &Labels, update_tag: Option<&str>) -> Vec<Item> {
+    let item = |id, label: &str, glyph| Item {
+        id,
+        label: label.into(),
+        glyph,
+    };
+    // Segoe Fluent Icons code points.
+    let mut items = vec![
+        item(ID_PANEL, labels.flyout, '\u{E9E9}'),
+        item(ID_MAIN, labels.panel, '\u{E8A7}'),
+        separator(),
+        item(ID_DEVICES, labels.devices, '\u{E772}'),
+        item(ID_AUTOMATE, labels.automate, '\u{E945}'),
+        item(ID_SETTINGS, labels.settings, '\u{E713}'),
+    ];
+    if let Some(tag) = update_tag {
+        items.push(separator());
+        items.push(item(
+            ID_UPDATE,
+            &labels.update.replace("{tag}", tag),
+            '\u{E896}',
+        ));
     }
+    items.push(separator());
+    items.push(item(ID_EXIT, labels.quit, '\u{E7E8}'));
+    items
+}
+
+fn menu(hwnd: HWND, dir: &Path, labels: Labels) -> Option<Action> {
+    let state = deckhand_core::update::UpdateState::load(dir);
+    let update_tag = state
+        .available(crate::update::CURRENT)
+        .map(|r| r.tag.as_str());
+    let items = menu_items(&labels, update_tag);
+    // Bold default = what a left click does.
+    action(tray_menu::show(
+        hwnd,
+        &items,
+        ID_PANEL,
+        tray_menu::is_dark(dir),
+    ))
 }
 
 // Message-only windows miss broadcasts. A hidden top-level peer forwards them
@@ -251,6 +287,8 @@ pub fn run(
     enabled: bool,
     owner: &MenuOwner,
 ) -> io::Result<()> {
+    // Before any window exists: awareness is fixed per window at creation.
+    tray_menu::use_per_monitor_dpi();
     unsafe {
         let name = wide("DeckHand.Host.Events");
         let instance = GetModuleHandleW(null());
@@ -335,7 +373,7 @@ pub fn run(
                             WM_RBUTTONUP if WaitForSingleObject(handle, 0) == WAIT_TIMEOUT => {
                                 let labels = refresh_tip(&mut icon, dir);
                                 Shell_NotifyIconW(NIM_MODIFY, &icon);
-                                menu(receiver, labels)
+                                menu(receiver, dir, labels)
                             }
                             _ => None,
                         };
@@ -436,7 +474,52 @@ mod tests {
         assert_eq!(action(1), Some(Action::Open("main")));
         assert_eq!(action(2), Some(Action::Open("studio")));
         assert_eq!(action(3), Some(Action::Exit));
-        assert_eq!(action(4), None);
+        assert_eq!(action(4), Some(Action::Open("flyout")));
+        assert_eq!(action(5), Some(Action::Open("automate")));
+        assert_eq!(action(6), Some(Action::Open("settings")));
+        assert_eq!(action(7), Some(Action::Open(UPDATE_WINDOW)));
+        assert_eq!(action(8), None);
+    }
+
+    #[test]
+    fn menu_layout() {
+        let temp = tempfile::tempdir().unwrap();
+        let zh = labels(temp.path(), "zh-CN");
+        let rows = |tag| {
+            menu_items(&zh, tag)
+                .into_iter()
+                .map(|i| (i.id, i.label))
+                .collect::<Vec<_>>()
+        };
+        let base = [
+            (4, "快捷面板"),
+            (1, "打开 DeckHand"),
+            (0, ""),
+            (2, "设备"),
+            (5, "自动化"),
+            (6, "设置"),
+        ];
+        let owned = |rows: &[(u32, &str)]| {
+            rows.iter()
+                .map(|(id, l)| (*id, l.to_string()))
+                .collect::<Vec<_>>()
+        };
+        let mut plain = owned(&base);
+        plain.extend(owned(&[(0, ""), (3, "退出 DeckHand")]));
+        assert_eq!(rows(None), plain);
+        let mut update = owned(&base);
+        update.extend(owned(&[
+            (0, ""),
+            (7, "更新到 v0.2.0"),
+            (0, ""),
+            (3, "退出 DeckHand"),
+        ]));
+        assert_eq!(rows(Some("v0.2.0")), update);
+        assert!(
+            menu_items(&zh, None)
+                .iter()
+                .all(|i| i.id == 0 || i.glyph > '\u{E000}')
+        );
     }
     #[test]
     fn app_path() {
