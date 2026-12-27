@@ -19,10 +19,13 @@
       stroke="var(--border-strong)"
       stroke-width="1.2"
     />
-    <rect x="5" y="5" width="7.5" height="7.5" rx="2" fill="var(--text-muted)" opacity="0.55" />
-    <rect x="15.5" y="5" width="7.5" height="7.5" rx="2" fill="var(--accent)" />
-    <rect x="5" y="15.5" width="7.5" height="7.5" rx="2" fill="var(--text-muted)" opacity="0.55" />
-    <rect x="15.5" y="15.5" width="7.5" height="7.5" rx="2" fill="var(--text-muted)" opacity="0.55" />
+    <!-- Same three-fader mark as deckhand.ico, recoloured from theme tokens. -->
+    <rect x="6.7" y="5.5" width="1.6" height="17" rx="0.8" fill="var(--text-muted)" opacity="0.4" />
+    <rect x="13.2" y="5.5" width="1.6" height="17" rx="0.8" fill="var(--text-muted)" opacity="0.4" />
+    <rect x="19.7" y="5.5" width="1.6" height="17" rx="0.8" fill="var(--text-muted)" opacity="0.4" />
+    <rect x="4.5" y="15" width="6" height="4.5" rx="1.5" fill="var(--text-primary)" opacity="0.85" />
+    <rect x="11" y="6.5" width="6" height="4.5" rx="1.5" fill="var(--accent-solid)" />
+    <rect x="17.5" y="10.75" width="6" height="4.5" rx="1.5" fill="var(--ochre)" />
   </svg>
 </span>
 
