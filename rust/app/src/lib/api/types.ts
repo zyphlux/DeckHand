@@ -251,14 +251,31 @@ export interface UpdateRelease {
   Notes: string;
   Prerelease: boolean;
   PublishedAt: string | null;
+  /** The setup program the app can download itself; null means link the page instead. */
+  Installer: UpdateInstaller | null;
+}
+
+export interface UpdateInstaller {
+  Name: string;
+  Url: string;
+  Size: number;
+}
+
+/** Download progress while the app fetches an installer. */
+export interface UpdateProgress {
+  Received: number;
+  Total: number;
 }
 
 export interface UpdateView {
   Current: string;
   /** Automatic checks by the tray host. */
   Enabled: boolean;
+  /** Beta programme: pre-releases are offered as well as stable builds. */
+  Beta: boolean;
   /** Unix milliseconds of the last successful check. */
   CheckedAt: number | null;
+  /** The newest release on the user's channel. */
   Latest: UpdateRelease | null;
   /** Latest is newer than Current. */
   Available: boolean;

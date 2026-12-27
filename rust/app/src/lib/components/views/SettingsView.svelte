@@ -20,6 +20,8 @@
   const update = $derived(appStore.update);
   const latest = $derived(update?.Available ? update.Latest : null);
   const version = $derived(update?.Current ?? APP_VERSION);
+  const installing = $derived(appStore.updateProgress !== null || appStore.updateHandingOver);
+  const percent = $derived(Math.round((appStore.updateProgress ?? 0) * 100));
 
   const memorySummary = $derived.by(() => {
     const m = appStore.metrics;
@@ -344,7 +346,7 @@
             <button
               type="button"
               class={["btn", { "btn--ghost": latest }]}
-              disabled={appStore.updateChecking}
+              disabled={appStore.updateChecking || installing}
               onclick={() => void appStore.checkUpdate()}
             >
               <span class={["update-spin", { "is-spinning": appStore.updateChecking }]}>
@@ -352,7 +354,25 @@
               </span>
               <span>{appStore.updateChecking ? t("update.checking") : t("update.check")}</span>
             </button>
-            {#if latest}
+            {#if latest?.Installer}
+              <button
+                type="button"
+                class="btn btn--primary update-install"
+                disabled={installing}
+                onclick={() => void appStore.installUpdate()}
+              >
+                <Icon name="download" size="sm" />
+                <span class="tabular">
+                  {#if appStore.updateHandingOver}
+                    {t("update.handingOver")}
+                  {:else if appStore.updateProgress !== null}
+                    {t("update.downloading", { percent })}
+                  {:else}
+                    {t("update.install")}
+                  {/if}
+                </span>
+              </button>
+            {:else if latest}
               <button type="button" class="btn btn--primary" onclick={() => void appStore.openUpdate()}>
                 <Icon name="external-link" size="sm" />
                 <span>{t("update.open")}</span>
@@ -361,12 +381,24 @@
           </div>
         </div>
 
+        {#if installing}
+          <div
+            class="update-progress"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+          >
+            <span class="update-progress__fill" style:width="{appStore.updateHandingOver ? 100 : percent}%"></span>
+          </div>
+        {/if}
+
         {#if latest}
           <details class="update-notes" open>
             <summary>{t("update.notesLabel")}</summary>
             <p class="update-notes__body">{latest.Notes.trim() || t("update.noNotes")}</p>
           </details>
-          <p class="update-hint">{t("update.upgradeHint")}</p>
+          <p class="update-hint">{latest.Installer ? t("update.upgradeHint") : t("update.manualHint")}</p>
         {/if}
 
         <div class="setting-divider"></div>
@@ -381,9 +413,22 @@
         >
           <div class="sync-row__info">
             <span class="sync-row__title">{t("update.autoLabel")}</span>
-            <span class="sync-row__sub sync-row__sub--wrap">{t("update.autoDesc")}</span>
           </div>
           <span class="switch" data-checked={update?.Enabled ?? true} aria-hidden="true"></span>
+        </button>
+
+        <button
+          type="button"
+          class="sync-row"
+          role="switch"
+          aria-checked={update?.Beta ?? false}
+          disabled={!update || installing}
+          onclick={() => void appStore.setUpdateBeta(!(update?.Beta ?? false))}
+        >
+          <div class="sync-row__info">
+            <span class="sync-row__title">{t("update.betaLabel")}</span>
+          </div>
+          <span class="switch" data-checked={update?.Beta ?? false} aria-hidden="true"></span>
         </button>
       </article>
 
@@ -708,14 +753,30 @@
     color: var(--text-primary);
   }
 
+  .update-install {
+    min-width: 128px;
+    justify-content: center;
+  }
+
+  .update-progress {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--bg-nested);
+    overflow: hidden;
+  }
+
+  .update-progress__fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent-solid);
+    transition: width 120ms linear;
+  }
+
   .update-hint {
     margin: 0;
     font-size: var(--type-caption);
     color: var(--text-muted);
-  }
-
-  .sync-row__sub.sync-row__sub--wrap {
-    white-space: normal;
   }
 
   .tray-controls {

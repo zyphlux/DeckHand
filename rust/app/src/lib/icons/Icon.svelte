@@ -67,6 +67,7 @@
     | "palette"
     | "arrow-right"
     | "external-link"
+    | "download"
     | "chevron-down"
     | "chevron-up"
     | "target"
@@ -281,6 +282,8 @@
     <path d="M5 12h14M13 6l6 6-6 6" />
   {:else if name === "external-link"}
     <path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+  {:else if name === "download"}
+    <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
   {:else if name === "chevron-down"}
     <path d="m6 9 6 6 6-6" />
   {:else if name === "chevron-up"}
