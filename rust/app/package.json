@@ -1,6 +1,6 @@
 {
   "name": "deckhand-app",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "DeckHand desktop UI (Tauri 2 + SvelteKit)",
   "type": "module",
   "scripts": {
