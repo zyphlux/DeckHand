@@ -17,8 +17,8 @@
     PRESET_COMMANDS,
     shortName,
   } from "$lib/deck/rules";
+  import type { ApplyOptions } from "$lib/deck/session.svelte";
   import { isSystemWidgetTitle, t } from "$lib/i18n/index.svelte";
-  import { createInlineConfirm } from "$lib/ui/confirm.svelte";
   import { ICON_PICKER_OPTIONS } from "$lib/icons/catalog";
   import Icon from "$lib/icons/Icon.svelte";
   import { pickLaunchTarget, type InstalledApp, type PickerTab } from "$lib/api/launcher";
@@ -32,7 +32,7 @@
     devices: DeviceState;
     sheetOpen: boolean;
     onCloseSheet: () => void;
-    onUpdateWidget: (next: DeckWidget) => string | null;
+    onUpdateWidget: (next: DeckWidget, opts?: ApplyOptions) => string | null;
     onRemoveWidget: (id: string) => void;
   }
 
@@ -45,8 +45,6 @@
     onUpdateWidget,
     onRemoveWidget,
   }: Props = $props();
-
-  const removeConfirm = createInlineConfirm();
 
   let title = $state("");
   let kind = $state("note");
@@ -69,8 +67,31 @@
   let pickingPath = $state(false);
 
   let syncedWidgetId = "";
+  let lastSynced = {
+    title: "",
+    kind: "note",
+    target: "",
+    text: "",
+    accent: "auto",
+    icon: "",
+    showLabel: true,
+    showValue: true,
+    command: "audio.volume.set" as PresetCommand,
+    presetValue: 50,
+    itemsKey: "",
+  };
 
-  // Re-sync local inputs when switching widgets; also keep X/Y synced after grid drags.
+  function resolveWidgetItems(w: DeckWidget): string[] {
+    if (Array.isArray(w.Items) && w.Items.length > 0) {
+      return [...w.Items];
+    }
+    if (w.Kind === "audio-cycle" && w.Target) {
+      return w.Target.split("|").filter(Boolean);
+    }
+    return [];
+  }
+
+  // Re-sync local inputs when switching widgets or when Undo/Redo/Rollback changes them.
   $effect(() => {
     if (!widget) {
       syncedWidgetId = "";
@@ -81,36 +102,67 @@
     xVal = widget.X;
     yVal = widget.Y;
 
-    if (widget.Id === syncedWidgetId) return;
-    syncedWidgetId = widget.Id;
-    removeConfirm.clear();
-
-    title = isSystemWidgetTitle(widget.Title) ? "" : widget.Title;
-    kind = widget.Kind;
-    target = widget.Target ?? "";
-    text = widget.Text ?? "";
-    accent = widget.Accent || "auto";
-    iconOverride = widget.Icon ?? "";
-    showLabel = widget.ShowLabel !== false;
-    showValue = widget.ShowValue !== false;
-    command = (getPresetCommandMeta(widget.Command).command) as PresetCommand;
-    presetValue =
+    const nextTitle = isSystemWidgetTitle(widget.Title) ? "" : widget.Title;
+    const nextKind = widget.Kind;
+    const nextTarget = widget.Target ?? "";
+    const nextText = widget.Text ?? "";
+    const nextAccent = widget.Accent || "auto";
+    const nextIcon = widget.Icon ?? "";
+    const nextShowLabel = widget.ShowLabel !== false;
+    const nextShowValue = widget.ShowValue !== false;
+    const nextCommand = getPresetCommandMeta(widget.Command).command as PresetCommand;
+    const nextPresetValue =
       widget.Value !== undefined && widget.Value !== null && Number.isFinite(widget.Value)
         ? Math.max(0, Math.min(100, Math.round(widget.Value)))
         : 50;
-    formError = "";
-    iconPickerOpen = false;
-    appPickerOpen = false;
-    // URLs and settings pages can only be typed, so show the text field for them.
-    manualLaunchOpen = /^(https?|ms-settings):/i.test(target);
+    const nextItems = resolveWidgetItems(widget);
+    const nextItemsKey = JSON.stringify(nextItems);
 
-    if (Array.isArray(widget.Items) && widget.Items.length > 0) {
-      items = [...widget.Items];
-    } else if (widget.Kind === "audio-cycle" && widget.Target) {
-      items = widget.Target.split("|").filter(Boolean);
+    if (widget.Id !== syncedWidgetId) {
+      syncedWidgetId = widget.Id;
+      title = nextTitle;
+      kind = nextKind;
+      target = nextTarget;
+      text = nextText;
+      accent = nextAccent;
+      iconOverride = nextIcon;
+      showLabel = nextShowLabel;
+      showValue = nextShowValue;
+      command = nextCommand;
+      presetValue = nextPresetValue;
+      items = nextItems;
+      formError = "";
+      iconPickerOpen = false;
+      appPickerOpen = false;
+      // URLs and settings pages can only be typed, so show the text field for them.
+      manualLaunchOpen = /^(https?|ms-settings):/i.test(nextTarget);
     } else {
-      items = [];
+      if (nextTitle !== lastSynced.title) title = nextTitle;
+      if (nextKind !== lastSynced.kind) kind = nextKind;
+      if (nextTarget !== lastSynced.target) target = nextTarget;
+      if (nextText !== lastSynced.text) text = nextText;
+      if (nextAccent !== lastSynced.accent) accent = nextAccent;
+      if (nextIcon !== lastSynced.icon) iconOverride = nextIcon;
+      if (nextShowLabel !== lastSynced.showLabel) showLabel = nextShowLabel;
+      if (nextShowValue !== lastSynced.showValue) showValue = nextShowValue;
+      if (nextCommand !== lastSynced.command) command = nextCommand;
+      if (nextPresetValue !== lastSynced.presetValue) presetValue = nextPresetValue;
+      if (nextItemsKey !== lastSynced.itemsKey) items = nextItems;
     }
+
+    lastSynced = {
+      title: nextTitle,
+      kind: nextKind,
+      target: nextTarget,
+      text: nextText,
+      accent: nextAccent,
+      icon: nextIcon,
+      showLabel: nextShowLabel,
+      showValue: nextShowValue,
+      command: nextCommand,
+      presetValue: nextPresetValue,
+      itemsKey: nextItemsKey,
+    };
   });
 
   const kindGroups = $derived(
@@ -207,7 +259,7 @@
   const launchValidationError = $derived.by(() => {
     if (kind !== "launch") return "";
     const trimmed = target.trim();
-    if (!trimmed) return "";
+    if (!trimmed) return manualLaunchOpen ? t("inspector.launchTargetInvalid") : "";
     return isValidLaunchTarget(trimmed)
       ? ""
       : t("inspector.launchTargetInvalid");
@@ -243,13 +295,16 @@
     return list;
   });
 
-  function commitPatch(patch: Partial<DeckWidget>): void {
+  function commitPatch(patch: Partial<DeckWidget>, opts?: ApplyOptions): void {
     if (!widget) return;
     formError = "";
-    const err = onUpdateWidget({
-      ...widget,
-      ...patch,
-    });
+    const err = onUpdateWidget(
+      {
+        ...widget,
+        ...patch,
+      },
+      opts
+    );
     if (err) {
       formError = err;
     }
@@ -279,6 +334,9 @@
       target = devices.Scenes[0]?.Id ?? "";
     } else if (nextKind === "bluetooth") {
       target = devices.Bluetooth[0]?.Id ?? "";
+    } else if (nextKind === "launch") {
+      target = "ms-settings:sound";
+      manualLaunchOpen = true;
     } else if (nextKind === "preset") {
       command = "audio.volume.set";
       presetValue = 50;
@@ -301,7 +359,12 @@
   }
 
   function handleTitleInput(): void {
-    commitPatch({ Title: title });
+    if (!widget) return;
+    lastSynced.title = isSystemWidgetTitle(title) ? "" : title;
+    commitPatch(
+      { Title: title },
+      { coalesceKey: `widget:${widget.Id}:title`, coalesceMs: 400 }
+    );
   }
 
   function handleTargetSelectChange(nextTarget: string): void {
@@ -312,10 +375,14 @@
   function handleLaunchTargetInput(): void {
     if (!widget) return;
     const trimmed = target.trim();
-    if (trimmed && !isValidLaunchTarget(trimmed)) {
+    if (!isValidLaunchTarget(trimmed)) {
       return;
     }
-    commitPatch({ Target: trimmed || null });
+    lastSynced.target = trimmed;
+    commitPatch(
+      { Target: trimmed },
+      { coalesceKey: `widget:${widget.Id}:launch`, coalesceMs: 400 }
+    );
   }
 
   function openPicker(tab: PickerTab): void {
@@ -355,7 +422,12 @@
   }
 
   function handleNoteInput(): void {
-    commitPatch({ Text: text });
+    if (!widget) return;
+    lastSynced.text = text;
+    commitPatch(
+      { Text: text },
+      { coalesceKey: `widget:${widget.Id}:note`, coalesceMs: 400 }
+    );
   }
 
   function handlePresetCommandChange(nextCmd: string): void {
@@ -372,9 +444,14 @@
   }
 
   function handlePresetValueChange(nextVal: number): void {
+    if (!widget) return;
     const clamped = Math.max(0, Math.min(100, Math.round(nextVal)));
     presetValue = clamped;
-    commitPatch({ Command: command, Value: clamped });
+    lastSynced.presetValue = clamped;
+    commitPatch(
+      { Command: command, Value: clamped },
+      { coalesceKey: `widget:${widget.Id}:presetValue`, coalesceMs: 400 }
+    );
   }
 
   function handleIconSelect(nextIcon: string): void {
@@ -951,19 +1028,14 @@
 
       <button
         type="button"
-        class={["btn", "btn--danger", "remove-btn", { "is-armed": widget ? removeConfirm.isArmed(widget.Id) : false }]}
+        class="btn btn--danger remove-btn"
         onclick={() => {
           if (!widget) return;
-          const id = widget.Id;
-          removeConfirm.trigger(id, () => onRemoveWidget(id));
+          onRemoveWidget(widget.Id);
         }}
       >
         <Icon name="trash" size="sm" />
-        <span>
-          {widget && removeConfirm.isArmed(widget.Id)
-            ? t("common.confirmRemove")
-            : t("inspector.removeControl")}
-        </span>
+        <span>{t("inspector.removeControl")}</span>
       </button>
     </div>
   {/if}
@@ -1530,11 +1602,6 @@
   .remove-btn {
     width: 100%;
     margin-top: 2px;
-  }
-
-  .remove-btn.is-armed {
-    background: var(--danger);
-    color: #FFFFFF;
   }
 
   @media (max-width: 559px) {

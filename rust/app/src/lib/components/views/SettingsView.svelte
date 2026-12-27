@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { UiLanguageSetting } from "$lib/api/types";
-  import { cloneProfile, normalizeLegacyAccents, orderedPages, validateDeck } from "$lib/deck/rules";
+  import { orderedPages } from "$lib/deck/rules";
   import { displayPageName, hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import BrandMark from "$lib/icons/BrandMark.svelte";
@@ -53,31 +53,20 @@
     await appStore.setLanguage(pref);
   }
 
-  async function handleFlyoutPageChange(nextId: string): Promise<void> {
-    if (!profile || busy) return;
-    busy = true;
-    try {
-      const next = cloneProfile(normalizeLegacyAccents(profile));
+  function handleFlyoutPageChange(nextId: string): void {
+    if (!profile) return;
+    const res = appStore.deckSession.apply(t("deck.opSetTray"), (next) => {
       if (nextId) {
         next.FlyoutPageId = nextId;
       } else {
         delete next.FlyoutPageId;
       }
-      const err = validateDeck(next);
-      if (err) {
-        appStore.showToast(err, true);
-        return;
-      }
-      await appStore.saveDeck(next);
-      appStore.showToast(t("settings.trayUpdated"));
-    } catch (err) {
-      appStore.showToast(
-        err instanceof Error ? hostError(null, err.message) : t("deck.saveFailed"),
-        true
-      );
-    } finally {
-      busy = false;
+    });
+    if (!res.ok) {
+      appStore.showToast(res.error, true);
+      return;
     }
+    appStore.showToast(t("settings.trayUpdated"));
   }
 
   function handleEditTrayPanel(): void {
@@ -204,9 +193,9 @@
             <select
               class="select"
               value={profile?.FlyoutPageId ?? ""}
-              disabled={!profile || busy}
+              disabled={!profile}
               onchange={(e) =>
-                void handleFlyoutPageChange((e.currentTarget as HTMLSelectElement).value)
+                handleFlyoutPageChange((e.currentTarget as HTMLSelectElement).value)
               }
             >
               <option value="">{t("settings.trayBuiltIn")}</option>

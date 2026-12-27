@@ -12,6 +12,8 @@ JSON 当前使用 .NET 属性名大小写：Id、Type、ResourceId、Value、Ver
 
 响应含 Id、Success、Code、Message、State、Value。State 含 Epoch、Sequence、ObservedAt、Devices。请求设置成功后，Value 为已回读/量化的百分比；State 为主机观测快照。
 
+If a step fails during a scene or multi-step action run, the failure reply also includes fresh `State` and `Value` equal to the number of completed steps.
+
 动作：state.get、audio.volume.set、audio.output.set、display.brightness.set、display.sdrWhiteLevel.set、bluetooth.connect、bluetooth.disconnect。生命周期动作 host.ping/host.stop 由主机处理。
 
 M2 增量：audio.input.set、audio.input.volume.set、audio.mute.set、audio.input.mute.set、metrics.get；静音值仅允许 0/1。action.save/run/delete 与 scene.save/run/delete 管理本地保存动作，配置通过 Command.Action / Command.Scene 传入；执行按 ResourceId 引用已保存项。此配置写入只存在于当前用户本地 IPC，不应直接作为未来手机端接口暴露。性能响应使用 Reply.Metrics，不触发全套显示器读取。

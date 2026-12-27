@@ -1,5 +1,11 @@
 <script lang="ts">
   import { appStore } from "$lib/state/app.svelte";
+
+  function handleActionClick(): void {
+    const fn = appStore.toastAction?.onClick;
+    appStore.dismissToast();
+    fn?.();
+  }
 </script>
 
 <div
@@ -8,12 +14,22 @@
     {
       "is-visible": appStore.toastVisible,
       "is-error": appStore.toastError,
+      "has-action": appStore.toastVisible && appStore.toastAction !== null,
     },
   ]}
   role="status"
   aria-live="polite"
 >
-  {appStore.toastMessage}
+  <span class="toast__message">{appStore.toastMessage}</span>
+  {#if appStore.toastAction}
+    <button
+      type="button"
+      class="toast__action"
+      onclick={handleActionClick}
+    >
+      {appStore.toastAction.label}
+    </button>
+  {/if}
 </div>
 
 <style>
@@ -22,6 +38,9 @@
     left: 50%;
     bottom: 16px;
     transform: translateX(-50%) translateY(12px);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
     padding: 8px 14px;
     border-radius: var(--radius-control);
     background: var(--bg-raised);
@@ -33,8 +52,7 @@
     opacity: 0;
     pointer-events: none;
     z-index: 60;
-    max-width: min(92vw, 440px);
-    text-align: center;
+    max-width: min(92vw, 480px);
     transition: opacity var(--dur-snap) var(--ease-snap),
                 transform var(--dur-snap) var(--ease-snap);
   }
@@ -44,8 +62,48 @@
     transform: translateX(-50%) translateY(0);
   }
 
+  .toast.has-action {
+    pointer-events: auto;
+    padding-right: 10px;
+  }
+
   .toast.is-error {
     border-color: var(--danger);
     color: var(--danger);
+  }
+
+  .toast__message {
+    min-width: 0;
+    line-height: 1.35;
+  }
+
+  .toast__action {
+    flex-shrink: 0;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 5px;
+    background: var(--accent-tint);
+    color: var(--accent);
+    font-size: var(--type-caption);
+    font-weight: 600;
+    white-space: nowrap;
+    transition:
+      background-color var(--dur-snap) var(--ease-snap),
+      color var(--dur-snap) var(--ease-snap);
+  }
+
+  .toast__action:hover {
+    background: var(--accent-solid);
+    color: var(--accent-on-solid);
+  }
+
+  .toast.is-error .toast__action {
+    background: var(--danger-tint);
+    color: var(--danger);
+  }
+
+  .toast.is-error .toast__action:hover {
+    background: var(--danger);
+    color: #FFFFFF;
   }
 </style>

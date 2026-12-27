@@ -24,6 +24,40 @@ const RECREATE: u32 = WM_APP + 3;
 // queue. The window proc re-posts it here so the loop can act on it.
 const CLICK_QUEUED: u32 = WM_APP + 4;
 
+const ICON: &[u8] = include_bytes!("deckhand.ico");
+
+/// Picks the image in an ICO file that best fits `want` pixels: the smallest
+/// one at least that large, else the largest. Returns its raw bytes (PNG or
+/// DIB), which is what `CreateIconFromResourceEx` takes.
+fn ico_image(ico: &[u8], want: u32) -> Option<&[u8]> {
+    let u16_at = |at: usize| Some(u16::from_le_bytes(ico.get(at..at + 2)?.try_into().ok()?));
+    let u32_at = |at: usize| Some(u32::from_le_bytes(ico.get(at..at + 4)?.try_into().ok()?));
+    if u16_at(0)? != 0 || u16_at(2)? != 1 {
+        return None;
+    }
+    let mut best: Option<(u32, usize, usize)> = None;
+    for i in 0..u16_at(4)? as usize {
+        let entry = 6 + 16 * i;
+        // A stored width of 0 means 256.
+        let size = match *ico.get(entry)? {
+            0 => 256,
+            w => w as u32,
+        };
+        let len = u32_at(entry + 8)? as usize;
+        let offset = u32_at(entry + 12)? as usize;
+        let better = match best {
+            None => true,
+            Some((b, ..)) if b < want => size > b,
+            Some((b, ..)) => size >= want && size < b,
+        };
+        if better {
+            best = Some((size, offset, len));
+        }
+    }
+    let (_, offset, len) = best?;
+    ico.get(offset..offset.checked_add(len)?)
+}
+
 #[derive(Debug, PartialEq)]
 enum Action {
     Open(&'static str),
@@ -223,17 +257,20 @@ pub fn run(
         };
         if enabled {
             refresh_tip(&mut icon, dir);
-            // Single-image ICO: skip ICONDIR and its one directory entry.
-            let data = &include_bytes!("deckhand.ico")[22..];
-            icon.hIcon = CreateIconFromResourceEx(
-                data.as_ptr(),
-                data.len() as u32,
-                1,
-                0x30000,
-                0,
-                0,
-                LR_DEFAULTCOLOR,
-            );
+            // The ICO holds several sizes; the tray wants the small-icon size
+            // for the current DPI, and a pixel-drawn image beats a scaled one.
+            let want = GetSystemMetrics(SM_CXSMICON).max(16) as u32;
+            if let Some(data) = ico_image(ICON, want) {
+                icon.hIcon = CreateIconFromResourceEx(
+                    data.as_ptr(),
+                    data.len() as u32,
+                    1,
+                    0x30000,
+                    want as i32,
+                    want as i32,
+                    LR_DEFAULTCOLOR,
+                );
+            }
             if icon.hIcon.is_null() || Shell_NotifyIconW(NIM_ADD, &icon) == 0 {
                 let _ = log(dir, "无法添加托盘图标");
             }
@@ -319,6 +356,23 @@ mod tests {
             )
         );
     }
+    #[test]
+    fn ico_picks_the_smallest_image_that_fits() {
+        let png = |data: &[u8]| data.starts_with(b"\x89PNG");
+        for want in [16, 20, 24, 32, 40, 48] {
+            let image = ico_image(ICON, want).unwrap();
+            assert!(png(image), "{want}px entry is not a PNG");
+            let width = u32::from_be_bytes(image[16..20].try_into().unwrap());
+            assert_eq!(width, want);
+        }
+        let big = ico_image(ICON, 512).unwrap();
+        assert_eq!(u32::from_be_bytes(big[16..20].try_into().unwrap()), 256);
+        let between = ico_image(ICON, 28).unwrap();
+        assert_eq!(u32::from_be_bytes(between[16..20].try_into().unwrap()), 32);
+        assert_eq!(ico_image(&ICON[..10], 16), None);
+        assert_eq!(ico_image(b"not an icon at all", 16), None);
+    }
+
     #[test]
     fn menu_actions() {
         assert_eq!(action(0), None);

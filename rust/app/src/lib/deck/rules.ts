@@ -540,39 +540,71 @@ export function resolveWidgetTitle(
   return trimmed;
 }
 
-/** Validate a launch target: absolute path, http/https/ms-settings URL or shell:AppsFolder app (<= 2048 chars). */
+function isWindowsAbsolutePath(s: string): boolean {
+  if (/^[a-zA-Z]:[\\/]/.test(s)) return true;
+  const norm = s.replace(/\//g, "\\");
+  return /^\\\\[^\\]+\\[^\\]+/.test(norm);
+}
+
+/**
+ * Validate a launch target syntax without touching files.
+ * Mirrors launch_target() in rust/crates/deckhand-core/src/command.rs.
+ */
 export function isValidLaunchTarget(raw: string | null | undefined): boolean {
   if (!raw) return false;
-  const trimmed = raw.trim();
-  if (trimmed.length === 0 || trimmed.length > 2048) return false;
-  if (/^https?:\/\/[^\s]+$/i.test(trimmed)) {
+  if (!isNamed(raw, 2048) || raw.trim() !== raw) return false;
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(raw) || raw.includes('"')) return false;
+
+  const appId = appsFolderId(raw);
+  if (appId !== null) {
+    // Start-menu entries: AUMIDs, known-folder relative paths or absolute paths.
+    return (
+      appId.length > 0 &&
+      appId.trim() === appId &&
+      !/[*?<>|]/.test(appId) &&
+      !appId.split(/[\\/]/).includes("..")
+    );
+  }
+
+  if (isWindowsAbsolutePath(raw)) {
+    const path = raw.replace(/\//g, "\\");
+    return (
+      !path.startsWith("\\\\?\\") &&
+      !path.startsWith("\\\\.\\") &&
+      !/[*?<>|]/.test(path) &&
+      !path.slice(2).includes(":")
+    );
+  }
+
+  const colonIdx = raw.indexOf(":");
+  if (colonIdx <= 0) return false;
+  if (raw.includes("\\") || /\s/.test(raw)) return false;
+
+  const scheme = raw.slice(0, colonIdx).toLowerCase();
+  const rest = raw.slice(colonIdx + 1);
+
+  if (scheme === "http" || scheme === "https") {
+    if (!rest.startsWith("//") || rest.slice(2).startsWith("/")) {
+      return false;
+    }
     try {
-      const url = new URL(trimmed);
+      const url = new URL(raw);
       return (url.protocol === "http:" || url.protocol === "https:") && url.hostname.length > 0;
     } catch {
       return false;
     }
   }
-  if (/^ms-settings:[a-z0-9._:/?&=-]*$/i.test(trimmed)) {
-    return true;
+
+  if (scheme === "ms-settings") {
+    if (rest.startsWith("/")) return false;
+    try {
+      new URL(raw);
+      return true;
+    } catch {
+      return false;
+    }
   }
-  const appId = appsFolderId(trimmed);
-  if (appId !== null) {
-    // Mirrors deckhand-core: AUMIDs, known-folder paths or absolute paths, no traversal.
-    return (
-      appId.length > 0 &&
-      appId.trim() === appId &&
-      !/[*?<>|"\u0000-\u001f\u007f]/.test(appId) &&
-      !appId.split(/[\\/]/).includes("..")
-    );
-  }
-  // Windows drive-letter absolute path (C:\... or C:/...) or UNC path (\\server\share)
-  if (/^[a-zA-Z]:[\\/][^<>:"|?*\r\n]+$/.test(trimmed)) {
-    return true;
-  }
-  if (/^\\\\[^\\/\s]+\\[^\\/\s]+(?:\\[^<>:"|?*\r\n]*)?$/.test(trimmed)) {
-    return true;
-  }
+
   return false;
 }
 
@@ -838,22 +870,40 @@ export function validateDeck(profile: DeckProfile): string | null {
         if (
           !Array.isArray(w.Items) ||
           w.Items.length > MAX_ITEMS ||
-          w.Items.some((item) => typeof item !== "string" || !fitsUtf16(item, 2048))
+          w.Items.some((item) => typeof item !== "string" || !isNamed(item, 2048))
         ) {
           return t("validation.itemsLimit", { max: MAX_ITEMS });
         }
       }
 
-      if (w.Command !== undefined && w.Command !== null && w.Command !== "") {
-        if (!VALID_PRESET_COMMANDS.has(w.Command)) {
+      if (w.Kind === "preset") {
+        if (typeof w.Command !== "string" || !VALID_PRESET_COMMANDS.has(w.Command)) {
           return t("validation.presetCommand");
+        }
+        if (
+          typeof w.Value !== "number" ||
+          !Number.isFinite(w.Value) ||
+          w.Value < 0 ||
+          w.Value > 100
+        ) {
+          return t("validation.presetValue");
+        }
+      } else {
+        if (w.Command !== undefined && w.Command !== null && w.Command !== "") {
+          if (!VALID_PRESET_COMMANDS.has(w.Command)) {
+            return t("validation.presetCommand");
+          }
+        }
+
+        if (w.Value !== undefined && w.Value !== null) {
+          if (!Number.isFinite(w.Value) || w.Value < 0 || w.Value > 100) {
+            return t("validation.presetValue");
+          }
         }
       }
 
-      if (w.Value !== undefined && w.Value !== null) {
-        if (!Number.isFinite(w.Value) || w.Value < 0 || w.Value > 100) {
-          return t("validation.presetValue");
-        }
+      if (w.Kind === "launch" && !isValidLaunchTarget(w.Target)) {
+        return t("validation.launchTarget");
       }
 
       ids.add(w.Id);
@@ -1118,7 +1168,7 @@ export function moveWidgetToPage(
 }
 
 /**
- * One-click compact repack of a page (draft operation, user still presses Save):
+ * One-click compact repack of a page:
  * - Preserves order by (Y, X).
  * - Sliders, pickers, media -> full-width, height 1.
  * - Mixer -> full-width, keeps its height.
@@ -1195,6 +1245,95 @@ export function compactRepackPage(
     page: {
       ...page,
       Widgets: packed,
+    },
+    error: null,
+  };
+}
+
+/**
+ * Change a page's column count, reflowing any widgets that overflow the narrower
+ * grid instead of rejecting the change. Falls back to compactRepackPage if needed.
+ */
+export function resizePageColumns(
+  page: DeckPage,
+  nextColumns: number
+): { page: DeckPage; error: null } | { page: null; error: string } {
+  if (!Number.isInteger(nextColumns) || nextColumns < MIN_COLUMNS || nextColumns > MAX_COLUMNS) {
+    return {
+      page: null,
+      error: t("validation.pageCols", { min: MIN_COLUMNS, max: MAX_COLUMNS }),
+    };
+  }
+
+  const fitsAll = page.Widgets.every(
+    (w) => w.Width <= nextColumns && w.X + w.Width <= nextColumns
+  );
+  if (fitsAll) {
+    return {
+      page: {
+        ...page,
+        Columns: nextColumns,
+        Widgets: page.Widgets.map((w) => cleanWidget(w)),
+      },
+      error: null,
+    };
+  }
+
+  const kept: DeckWidget[] = [];
+  const overflowing: DeckWidget[] = [];
+  for (const w of page.Widgets) {
+    if (w.Width <= nextColumns && w.X + w.Width <= nextColumns) {
+      kept.push(cleanWidget(w));
+    } else {
+      overflowing.push(w);
+    }
+  }
+  overflowing.sort((a, b) => a.Y - b.Y || a.X - b.X);
+
+  const working: DeckPage = {
+    ...page,
+    Columns: nextColumns,
+    Widgets: [...kept],
+  };
+
+  let placedAll = true;
+  for (const w of overflowing) {
+    const width = Math.max(1, Math.min(w.Width, nextColumns));
+    const height = Math.max(1, Math.min(w.Height, MAX_WIDGET_HEIGHT));
+    const shiftedX = Math.max(0, nextColumns - width);
+    if (
+      canPlaceWidget(working, nextColumns, {
+        X: shiftedX,
+        Y: w.Y,
+        Width: width,
+        Height: height,
+      })
+    ) {
+      working.Widgets.push(cleanWidget({ ...w, X: shiftedX, Width: width, Height: height }));
+    } else {
+      const spot = findSpace(working, nextColumns, width, height);
+      if (!spot) {
+        placedAll = false;
+        break;
+      }
+      working.Widgets.push(
+        cleanWidget({ ...w, X: spot.X, Y: spot.Y, Width: width, Height: height })
+      );
+    }
+  }
+
+  if (placedAll) {
+    return { page: working, error: null };
+  }
+
+  const repacked = compactRepackPage(page, nextColumns);
+  if (repacked.error || !repacked.page) {
+    return repacked;
+  }
+  return {
+    page: {
+      ...repacked.page,
+      Columns: nextColumns,
     },
     error: null,
   };

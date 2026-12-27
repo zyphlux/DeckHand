@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { DeckProfile, DeckWidget, DeviceState } from "$lib/api/types";
   import {
     displayBrightnessPercent,
@@ -8,6 +9,13 @@
   } from "$lib/deck/rules";
   import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
+  import {
+    clampPercent,
+    createIdleSnapshot,
+    type CoalescedWriteSnapshot,
+    type CoalescedWriter,
+  } from "$lib/ui/coalesced-write";
+  import { createNumericWriter } from "$lib/ui/numeric-write-registry";
   import Icon from "$lib/icons/Icon.svelte";
   import ControlFrame from "./ControlFrame.svelte";
 
@@ -39,8 +47,6 @@
     onStartResize,
   }: Props = $props();
 
-  const COALESCE_MS = 220;
-
   const model = $derived.by(() => {
     const kind = widget.Kind;
 
@@ -62,7 +68,8 @@
         muted: audio.Muted,
         muteable: true,
         unavailable,
-        write: (next: number) => appStore.writeNumeric("audio.volume.set", null, next),
+        writeCommand: "audio.volume.set" as string | null,
+        writeResourceId: null as string | null,
         toggleMute: async () => {
           await appStore.sendCommand("audio.mute.set", null, audio.Muted ? 0 : 1);
         },
@@ -90,7 +97,8 @@
         muted,
         muteable: true,
         unavailable,
-        write: (next: number) => appStore.writeNumeric("audio.input.volume.set", null, next),
+        writeCommand: "audio.input.volume.set" as string | null,
+        writeResourceId: null as string | null,
         toggleMute: async () => {
           if (!input) return;
           await appStore.sendCommand("audio.input.mute.set", null, input.Muted ? 0 : 1);
@@ -118,10 +126,8 @@
         muted: false,
         muteable: false,
         unavailable,
-        write: (next: number) => {
-          if (!disp) throw new Error(t("controls.slider.displayOffline"));
-          return appStore.writeNumeric("display.brightness.set", disp.Id, next);
-        },
+        writeCommand: disp ? ("display.brightness.set" as string | null) : null,
+        writeResourceId: disp ? disp.Id : null,
         toggleMute: null,
       };
     }
@@ -151,12 +157,9 @@
         muted: false,
         muteable: false,
         unavailable,
-        write: (next: number) => {
-          if (!disp || !disp.Color.DevicePath) {
-            throw new Error(t("controls.slider.hdrOff"));
-          }
-          return appStore.writeNumeric("display.sdrWhiteLevel.set", disp.Color.DevicePath, next);
-        },
+        writeCommand:
+          disp && disp.Color.DevicePath ? ("display.sdrWhiteLevel.set" as string | null) : null,
+        writeResourceId: disp?.Color.DevicePath ?? null,
         toggleMute: null,
       };
     }
@@ -177,10 +180,8 @@
       muted,
       muteable: true,
       unavailable: !app ? t("controls.slider.noAudioSession") : null,
-      write: (next: number) => {
-        if (!app) throw new Error(t("errors.appSessionNotFound"));
-        return appStore.writeNumeric("audio.app.volume.set", app.Id, next);
-      },
+      writeCommand: app ? ("audio.app.volume.set" as string | null) : null,
+      writeResourceId: app ? app.Id : null,
       toggleMute: async () => {
         if (!app) return;
         await appStore.sendCommand("audio.app.mute.set", app.Id, app.Muted ? 0 : 1);
@@ -191,92 +192,59 @@
   const showLabel = $derived(widget.ShowLabel !== false);
   const showValue = $derived(widget.ShowValue !== false);
   const isDisabled = $derived(editing || Boolean(model.unavailable));
+  const writeCommand = $derived(model.writeCommand);
+  const writeResourceId = $derived(model.writeResourceId);
 
-  let confirmed = $state(0);
-  let displayValue = $state(0);
-  let pending = $state(false);
-  let executing = $state(false);
-  let dragging = $state(false);
+  let writer: CoalescedWriter | null = null;
+  let view = $state<CoalescedWriteSnapshot>(createIdleSnapshot(0));
   let muteBusy = $state(false);
-
-  let revision = 0;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let destroyed = false;
   let trackEl: HTMLDivElement | undefined = $state();
 
-  const clampedProp = $derived(Math.max(0, Math.min(100, Math.round(model.value))));
-  const unconfirmed = $derived(pending || executing);
+  const clampedProp = $derived(clampPercent(model.value));
+  const displayValue = $derived(view.displayValue);
+  const unconfirmed = $derived(view.unconfirmed);
 
   $effect(() => {
-    const incoming = clampedProp;
-    if (!pending && !executing && !dragging) {
-      confirmed = incoming;
-      displayValue = incoming;
+    const cmd = writeCommand;
+    const resId = writeResourceId;
+    if (!cmd) {
+      writer = null;
+      view = createIdleSnapshot(untrack(() => clampedProp));
+      return;
     }
-  });
-
-  $effect(() => {
-    destroyed = false;
-    return () => {
-      destroyed = true;
-      pending = false;
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-  });
-
-  function startTimer(): void {
-    if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      void flush();
-    }, COALESCE_MS);
-  }
-
-  function scheduleWrite(nextRaw: number): void {
-    const next = Math.max(0, Math.min(100, Math.round(nextRaw)));
-    if (next === displayValue) return;
-    revision += 1;
-    displayValue = next;
-    pending = true;
-    startTimer();
-  }
-
-  async function flush(): Promise<void> {
-    if (executing || !pending || destroyed) return;
-    executing = true;
-    pending = false;
-    const version = revision;
-    const targetValue = displayValue;
-
-    try {
-      const replyVal = await model.write(targetValue);
-      const nextConfirmed =
-        typeof replyVal === "number" && Number.isFinite(replyVal)
-          ? Math.max(0, Math.min(100, Math.round(replyVal)))
-          : targetValue;
-      confirmed = nextConfirmed;
-      if (!destroyed && revision === version) {
-        displayValue = nextConfirmed;
-      }
-    } catch (err) {
-      if (!destroyed && revision === version) {
-        displayValue = confirmed;
+    const instance = createNumericWriter({
+      command: cmd,
+      resourceId: resId,
+      initialValue: untrack(() => clampedProp),
+      onChange: (next) => {
+        view = next;
+      },
+      onError: (err) => {
         const detail =
           err instanceof Error && err.message
             ? hostError(null, err.message)
             : t("controls.slider.writeFailed");
         appStore.showToast(detail, true);
+      },
+    });
+    writer = instance;
+    view = instance.snapshot;
+    return () => {
+      if (writer === instance) {
+        writer = null;
       }
-    } finally {
-      executing = false;
-      if (pending && !destroyed) {
-        startTimer();
-      }
+      instance.destroy();
+    };
+  });
+
+  $effect(() => {
+    const incoming = clampedProp;
+    if (writer) {
+      writer.syncExternal(incoming);
+    } else {
+      view = createIdleSnapshot(incoming);
     }
-  }
+  });
 
   function valueFromPointer(clientX: number): number {
     if (!trackEl) return displayValue;
@@ -287,30 +255,34 @@
   }
 
   function handlePointerDown(e: PointerEvent): void {
-    if (isDisabled || e.button !== 0) return;
+    if (isDisabled || e.button !== 0 || !writer) return;
     e.stopPropagation();
-    dragging = true;
+    writer.beginDrag();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     (e.currentTarget as HTMLElement).focus();
-    scheduleWrite(valueFromPointer(e.clientX));
+    writer.schedule(valueFromPointer(e.clientX));
   }
 
   function handlePointerMove(e: PointerEvent): void {
-    if (!dragging || isDisabled) return;
-    scheduleWrite(valueFromPointer(e.clientX));
+    if (!view.dragging || isDisabled || !writer) return;
+    writer.schedule(valueFromPointer(e.clientX));
   }
 
   function handlePointerUp(e: PointerEvent): void {
-    if (!dragging) return;
-    dragging = false;
+    if (!view.dragging) return;
     const target = e.currentTarget as HTMLElement;
     if (target.hasPointerCapture(e.pointerId)) {
       target.releasePointerCapture(e.pointerId);
     }
+    writer?.endDrag();
+  }
+
+  function handleBlur(): void {
+    writer?.flush();
   }
 
   function handleKeyDown(e: KeyboardEvent): void {
-    if (isDisabled) return;
+    if (isDisabled || !writer) return;
     let delta: number | null = null;
     let absolute: number | null = null;
 
@@ -342,7 +314,7 @@
     e.preventDefault();
     e.stopPropagation();
     const next = absolute !== null ? absolute : displayValue + (delta ?? 0);
-    scheduleWrite(next);
+    writer.schedule(next);
   }
 
   async function handleMuteClick(e: MouseEvent): Promise<void> {
@@ -437,6 +409,7 @@
         onpointermove={handlePointerMove}
         onpointerup={handlePointerUp}
         onpointercancel={handlePointerUp}
+        onblur={handleBlur}
         onkeydown={handleKeyDown}
       >
         <div class="slider-rail">
