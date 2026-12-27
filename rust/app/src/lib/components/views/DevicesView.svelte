@@ -200,7 +200,7 @@
   }
 
   .sticky-chips__inner {
-    max-width: 1000px;
+    max-width: var(--content-max);
     margin: 0 auto;
     display: flex;
     align-items: center;
@@ -247,9 +247,9 @@
   }
 
   .devices-content {
-    max-width: 1000px;
+    max-width: var(--content-max);
     margin: 0 auto;
-    padding: 16px 16px 36px;
+    padding: var(--content-pad) var(--content-pad) 36px;
     display: flex;
     flex-direction: column;
     gap: 24px;

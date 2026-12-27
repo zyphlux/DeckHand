@@ -73,28 +73,46 @@
         {/if}
 
         {#if hdrSupported}
-          <button
-            type="button"
-            class="hdr-row"
-            role="switch"
-            aria-checked={isHdr}
-            disabled={busyId === disp.Id}
-            onclick={() => void toggleHdr(disp, isHdr)}
-          >
-            <div class="hdr-row__info">
-              <Icon name="hdr" size="sm" />
-              <span class="hdr-row__label">{t("devices.displays.hdrToggle")}</span>
-              <span class="hdr-row__state">
-                {isHdr ? t("devices.displays.hdrOn") : t("devices.displays.hdrOff")}
-              </span>
-            </div>
-            <span class="switch" data-checked={isHdr} aria-hidden="true"></span>
-          </button>
+          <div class="row-with-pin quiet-tools">
+            <button
+              type="button"
+              class="hdr-row"
+              role="switch"
+              aria-checked={isHdr}
+              disabled={busyId === disp.Id}
+              onclick={() => void toggleHdr(disp, isHdr)}
+            >
+              <div class="hdr-row__info">
+                <Icon name="hdr" size="sm" />
+                <span class="hdr-row__label">{t("devices.displays.hdrToggle")}</span>
+                <span class="hdr-row__state">
+                  {isHdr ? t("devices.displays.hdrOn") : t("devices.displays.hdrOff")}
+                </span>
+              </div>
+              <span class="switch" data-checked={isHdr} aria-hidden="true"></span>
+            </button>
+            <PinButton
+              iconOnly
+              kind="hdr"
+              target={disp.Id}
+              displayTitle={`${disp.Name} HDR`}
+              label={t("devices.displays.pinHdr")}
+            />
+          </div>
         {/if}
 
         {#if canSdr && disp.Color.DevicePath}
           <div class="fader-block">
-            <span class="fader-block__label">{t("studio.displays.sdrBrightness")}</span>
+            <div class="fader-block__label quiet-tools">
+              <span>{t("studio.displays.sdrBrightness")}</span>
+              <PinButton
+                iconOnly
+                kind="display-sdr"
+                target={disp.Id}
+                displayTitle={`${disp.Name} SDR`}
+                label={t("studio.displays.pinSdr")}
+              />
+            </div>
             <Fader
               label={t("studio.displays.sdrBrightnessAria", { name: disp.Name })}
               value={Math.round(disp.Color.SdrPercent ?? 0)}
@@ -107,7 +125,16 @@
 
         {#if disp.BrightnessSupported}
           <div class="fader-block">
-            <span class="fader-block__label">{t("studio.displays.hardwareBrightness")}</span>
+            <div class="fader-block__label quiet-tools">
+              <span>{t("studio.displays.hardwareBrightness")}</span>
+              <PinButton
+                iconOnly
+                kind="display-brightness"
+                target={disp.Id}
+                displayTitle={disp.Name}
+                label={t("studio.displays.pinBrightness")}
+              />
+            </div>
             <Fader
               label={t("studio.displays.hardwareBrightnessAria", { name: disp.Name })}
               value={displayBrightnessPercent(disp)}
@@ -122,30 +149,17 @@
           </p>
         {/if}
 
-        <div class="action-bar">
-          {#if disp.BrightnessSupported}
+        {#if !canSdr}
+          <!-- The SDR tile can be pinned before HDR is on, so there is no slider to sit beside. -->
+          <div class="action-bar">
             <PinButton
-              kind="display-brightness"
+              kind="display-sdr"
               target={disp.Id}
-              displayTitle={disp.Name}
-              label={t("studio.displays.pinBrightness")}
+              displayTitle={`${disp.Name} SDR`}
+              label={t("studio.displays.pinSdr")}
             />
-          {/if}
-          <PinButton
-            kind="display-sdr"
-            target={disp.Id}
-            displayTitle={`${disp.Name} SDR`}
-            label={t("studio.displays.pinSdr")}
-          />
-          {#if hdrSupported}
-            <PinButton
-              kind="hdr"
-              target={disp.Id}
-              displayTitle={`${disp.Name} HDR`}
-              label={t("devices.displays.pinHdr")}
-            />
-          {/if}
-        </div>
+          </div>
+        {/if}
       </article>
     {/each}
   </div>
@@ -222,7 +236,7 @@
     min-height: 44px;
     padding: 8px 12px;
     border-radius: var(--radius-control);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     border: 1px solid var(--border-subtle);
     text-align: left;
   }
@@ -256,10 +270,26 @@
   }
 
   .fader-block__label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     font-size: var(--type-caption);
     font-weight: 500;
     color: var(--text-secondary);
   }
+
+  .row-with-pin {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .row-with-pin > .hdr-row {
+    flex: 1;
+    min-width: 0;
+  }
+
 
   .action-bar {
     display: flex;

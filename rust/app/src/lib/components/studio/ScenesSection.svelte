@@ -119,7 +119,7 @@
             <div class="item-card__actions">
               <button
                 type="button"
-                class="btn btn--primary"
+                class="btn btn--soft btn--sm"
                 disabled={busy || runs.busy}
                 onclick={() => void runScene(sc)}
               >
@@ -128,7 +128,7 @@
               </button>
               <button
                 type="button"
-                class="btn btn--ghost btn--icon"
+                class="btn btn--ghost btn--icon btn--sm"
                 title={t("common.edit")}
                 aria-label={`${t("common.edit")} ${sc.Name}`}
                 disabled={busy}
@@ -141,7 +141,7 @@
                 type="button"
                 class={[
                   "btn",
-                  deleteConfirm.isArmed(sc.Id) ? "btn--danger" : "btn--ghost btn--icon",
+                  deleteConfirm.isArmed(sc.Id) ? "btn--danger btn--sm" : "btn--ghost btn--icon btn--sm",
                 ]}
                 title={t("studio.scenes.deleteTitle")}
                 aria-label={t("common.deleteNamed", { name: sc.Name })}
@@ -269,13 +269,14 @@
   }
 
   .item-card {
-    padding: 12px 14px;
+    padding: 10px 10px 10px 14px;
     border-radius: var(--radius-control);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     border: 1px solid var(--border-subtle);
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
   }
 
   .item-card.is-editing {
@@ -283,9 +284,10 @@
   }
 
   .item-card__head {
+    flex: 1 1 96px;
+    min-width: 0;
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
   }
 
@@ -296,10 +298,21 @@
   }
 
   .item-card__actions {
+    margin-left: auto;
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
+    gap: 2px;
+  }
+
+  .item-card__actions > :first-child {
+    margin-right: 4px;
+  }
+
+  .item-card__actions :global(.btn--icon) {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
   }
 
   .scene-form {

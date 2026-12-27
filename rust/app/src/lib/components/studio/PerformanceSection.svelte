@@ -155,7 +155,7 @@
   .metric-box {
     padding: 14px 16px;
     border-radius: var(--radius-control);
-    background: var(--bg-inset);
+    background: var(--bg-nested);
     border: 1px solid var(--border-subtle);
     display: flex;
     flex-direction: column;
