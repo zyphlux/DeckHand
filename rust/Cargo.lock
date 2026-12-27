@@ -631,7 +631,7 @@ dependencies = [
 
 [[package]]
 name = "deckhand-app"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "deckhand-core",
@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "deckhand-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -661,7 +661,7 @@ dependencies = [
 
 [[package]]
 name = "deckhand-host"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "deckhand-core",
  "deckhand-win",
@@ -674,7 +674,7 @@ dependencies = [
 
 [[package]]
 name = "deckhand-win"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "deckhand-core",
  "png 0.17.16",
