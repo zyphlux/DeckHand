@@ -770,7 +770,7 @@ export class MockClient implements DeckHandClient {
   }
 
   private update: UpdateView = {
-    Current: "0.1.1",
+    Current: "0.1.2",
     Enabled: true,
     CheckedAt: null,
     Latest: null,
