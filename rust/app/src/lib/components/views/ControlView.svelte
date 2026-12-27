@@ -4,7 +4,7 @@
     consumePendingEditTarget,
     PENDING_EDIT_STORAGE_KEY,
   } from "$lib/api/client";
-  import type { DeckPage, DeckWidget, PresetCommand } from "$lib/api/types";
+  import type { DeckPage, DeckProfile, DeckWidget, PresetCommand } from "$lib/api/types";
   import type { InstalledApp } from "$lib/api/launcher";
   import {
     canPlaceWidget,
@@ -21,6 +21,7 @@
     resizePageColumns,
     updateWidget,
   } from "$lib/deck/rules";
+  import { applyLayout, reflowPlace } from "$lib/deck/reflow";
   import { reorderStackedWidget } from "$lib/deck/stacked";
   import {
     resolveAddStep,
@@ -513,7 +514,7 @@
     const res = session.apply(
       label ?? t("deck.opUpdateWidget"),
       (base) => {
-        const updated = updateWidget(base, pageId, nextWidget);
+        const updated = updateWidget(makeRoomFor(base, pageId, nextWidget), pageId, nextWidget);
         if (updated.error || !updated.profile) {
           throw new Error(updated.error ?? t("deck.invalidPosition"));
         }
@@ -530,6 +531,45 @@
       quickEditWidgetId = nextWidget.Id;
     }
     return null;
+  }
+
+  /**
+   * When an edit changes a widget's position or size, push the widgets it
+   * would cover out of the way instead of rejecting the edit. Falls back to
+   * `base` so updateWidget reports the usual error when there is no room.
+   */
+  function makeRoomFor(base: DeckProfile, pageId: string, next: DeckWidget): DeckProfile {
+    const page = base.Pages.find((p) => p.Id === pageId);
+    const old = page?.Widgets.find((w) => w.Id === next.Id);
+    if (!page || !old) return base;
+    if (
+      old.X === next.X &&
+      old.Y === next.Y &&
+      old.Width === next.Width &&
+      old.Height === next.Height
+    ) {
+      return base;
+    }
+    const res = reflowPlace(page.Widgets, columnsOf(base, page), next.Id, next);
+    if (!res.ok || !res.changed) return base;
+    return applyLayout(base, pageId, res.widgets).profile ?? base;
+  }
+
+  function handleUpdateLayout(layout: DeckWidget[], movedId: string | null): void {
+    if (!currentPage) return;
+    const pageId = currentPage.Id;
+    const res = session.apply(t("deck.opMoveResize"), (base) => {
+      const updated = applyLayout(base, pageId, layout);
+      if (updated.error || !updated.profile) {
+        throw new Error(updated.error ?? t("deck.invalidPosition"));
+      }
+      return updated.profile;
+    });
+    if (!res.ok) {
+      appStore.showToast(res.error || t("deck.invalidPosition"), true);
+      return;
+    }
+    if (movedId) selectedWidgetId = movedId;
   }
 
   function handleRemoveWidget(widgetId: string): void {
@@ -1202,6 +1242,7 @@
             const err = handleUpdateWidget(w, undefined, t("deck.opMoveResize"));
             if (err) appStore.showToast(err, true);
           }}
+          onUpdateLayout={(layout, movedId) => handleUpdateLayout(layout, movedId)}
           onMoveStacked={handleMoveStacked}
           onStackedChange={(val) => (isStacked = val)}
           onDropKind={(kind, col, row) => addWidgetOfKind(kind, col, row)}

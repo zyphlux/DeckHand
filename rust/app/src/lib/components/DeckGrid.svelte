@@ -12,12 +12,12 @@
     type DeckGridContext,
   } from "$lib/deck/grid-context";
   import {
-    canPlaceWidget,
     computeStackedLayout,
     isDeckKind,
     MAX_ROWS,
     MAX_WIDGET_HEIGHT,
   } from "$lib/deck/rules";
+  import { reflowMove, reflowResize } from "$lib/deck/reflow";
   import { t } from "$lib/i18n/index.svelte";
   import ControlRenderer from "./controls/ControlRenderer.svelte";
 
@@ -39,6 +39,8 @@
     onOpenInspector?: (id: string) => void;
     onContextMenu?: (widget: DeckWidget, x: number, y: number) => void;
     onUpdateWidget?: (widget: DeckWidget) => void;
+    /** Commit a drag that moved several widgets (swap or reflow). */
+    onUpdateLayout?: (widgets: DeckWidget[], movedId: string) => void;
     onMoveStacked?: (widgetId: string, delta: -1 | 1) => void;
     onStackedChange?: (stacked: boolean) => void;
     onDropKind?: (kind: string, col: number, row: number) => void;
@@ -63,6 +65,7 @@
     onOpenInspector,
     onContextMenu,
     onUpdateWidget,
+    onUpdateLayout,
     onMoveStacked,
     onStackedChange,
     onDropKind,
@@ -86,6 +89,8 @@
     targetH: number;
     valid: boolean;
     moved: boolean;
+    /** Page widgets as they would land if dropped now; null when invalid. */
+    layout: DeckWidget[] | null;
   }
 
   let gridEl: HTMLDivElement | undefined = $state();
@@ -118,8 +123,14 @@
     stacked ? computeStackedLayout(page.Widgets) : null
   );
 
+  // While dragging, show the other widgets making room so the drop is never
+  // a surprise.
   const renderedWidgets = $derived(
-    stackedLayout ? stackedLayout.ordered : page.Widgets
+    stackedLayout
+      ? stackedLayout.ordered
+      : drag?.moved && drag.layout
+        ? drag.layout
+        : page.Widgets
   );
 
   const stackedIndexById = $derived.by(() => {
@@ -218,6 +229,7 @@
       targetH: widget.Height,
       valid: true,
       moved: false,
+      layout: null,
     };
 
     const handleMove = (ev: PointerEvent) => {
@@ -231,26 +243,35 @@
       if (drag.mode === "move") {
         const nx = Math.max(0, Math.min(columns - drag.widget.Width, drag.widget.X + colDelta));
         const ny = Math.max(0, Math.min(MAX_ROWS - drag.widget.Height, drag.widget.Y + rowDelta));
-        const valid = canPlaceWidget(
-          page,
-          columns,
-          { X: nx, Y: ny, Width: drag.widget.Width, Height: drag.widget.Height },
-          drag.widget.Id
-        );
-        drag = { ...drag, targetX: nx, targetY: ny, valid, moved };
+        if (nx === drag.targetX && ny === drag.targetY && moved === drag.moved) return;
+        const res = reflowMove(page.Widgets, columns, drag.widget.Id, { X: nx, Y: ny });
+        drag = {
+          ...drag,
+          targetX: nx,
+          targetY: ny,
+          valid: res.ok,
+          layout: res.ok ? res.widgets : null,
+          moved,
+        };
       } else {
         const nw = Math.max(1, Math.min(columns - drag.widget.X, drag.widget.Width + colDelta));
         const nh = Math.max(
           1,
           Math.min(MAX_WIDGET_HEIGHT, Math.min(MAX_ROWS - drag.widget.Y, drag.widget.Height + rowDelta))
         );
-        const valid = canPlaceWidget(
-          page,
-          columns,
-          { X: drag.widget.X, Y: drag.widget.Y, Width: nw, Height: nh },
-          drag.widget.Id
-        );
-        drag = { ...drag, targetW: nw, targetH: nh, valid, moved };
+        if (nw === drag.targetW && nh === drag.targetH && moved === drag.moved) return;
+        const res = reflowResize(page.Widgets, columns, drag.widget.Id, {
+          Width: nw,
+          Height: nh,
+        });
+        drag = {
+          ...drag,
+          targetW: nw,
+          targetH: nh,
+          valid: res.ok,
+          layout: res.ok ? res.widgets : null,
+          moved,
+        };
       }
     };
 
@@ -273,7 +294,7 @@
         current.targetH !== current.widget.Height;
       if (!changed) return;
 
-      if (!current.valid) {
+      if (!current.valid || !current.layout) {
         onReject?.(
           current.mode === "move"
             ? t("deck.overlapMove")
@@ -282,6 +303,15 @@
         return;
       }
 
+      const others = current.layout.filter((w) => {
+        if (w.Id === current.widget.Id) return false;
+        const o = page.Widgets.find((p) => p.Id === w.Id);
+        return !o || o.X !== w.X || o.Y !== w.Y;
+      });
+      if (others.length > 0 && onUpdateLayout) {
+        onUpdateLayout(current.layout, current.widget.Id);
+        return;
+      }
       onUpdateWidget?.({
         ...current.widget,
         X: current.targetX,
