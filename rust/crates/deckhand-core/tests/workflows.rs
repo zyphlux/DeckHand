@@ -179,3 +179,65 @@ fn scene_limits_and_resources() {
     s.steps.clear();
     assert!(validate_scene(&s).is_err());
 }
+
+#[test]
+fn scene_steps_survive_save_read_and_rename_verbatim() {
+    let dir = tempdir().unwrap();
+    let service = CommandService::new(WorkflowAdapter::new(
+        SimulatedAdapter::default(),
+        dir.path(),
+        |_| panic!("save must not launch"),
+    ));
+    let a = action();
+    let mut s = scene(&a.id, 42.5, 60.);
+    assert!(
+        service
+            .handle(&Command {
+                action: Some(a),
+                ..Command::new("action.save")
+            })
+            .success
+    );
+    let repeated = s.steps[2].clone();
+    s.steps.insert(1, repeated.clone());
+    s.steps.push(repeated);
+    s.steps.insert(
+        3,
+        SceneStep {
+            r#type: "action.run".into(),
+            resource_id: Some(Uuid::new_v4().to_string()),
+            value: None,
+        },
+    );
+    let expected = serde_json::to_vec(&s.steps).unwrap();
+    for name in ["Evening", "Night"] {
+        s.name = name.into();
+        assert!(service.handle(&save(s)).success);
+        let state = service.handle(&Command::new("state.get")).state.unwrap();
+        assert_eq!(state.devices.scenes.len(), 1);
+        s = state.devices.scenes[0].clone();
+        assert_eq!(s.name, name);
+        assert_eq!(serde_json::to_vec(&s.steps).unwrap(), expected);
+    }
+}
+
+#[test]
+fn picker_actions_are_launch_only() {
+    let mut a = action();
+    for target in [r"shell:AppsFolder\Example!App", "ms-settings:sound"] {
+        a.target = target.into();
+        a.shortcut = None;
+        assert!(validate_action(&a).is_ok());
+        a.shortcut = Some("Ctrl+Q".into());
+        assert!(validate_action(&a).is_err());
+    }
+    a.shortcut = None;
+    for target in [
+        r"shell:AppsFolder\..\bad",
+        "ms-settings://bad",
+        "shell:other",
+    ] {
+        a.target = target.into();
+        assert!(validate_action(&a).is_err());
+    }
+}

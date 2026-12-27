@@ -1,9 +1,14 @@
 <script lang="ts">
-  import type { DeviceState, SavedScene, SceneStep } from "$lib/api/types";
-  import { buildSceneFromState } from "$lib/deck/rules";
+  import type { DeviceState, SavedScene } from "$lib/api/types";
+  import { buildSceneFromState, newUuid } from "$lib/deck/rules";
   import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import { createInlineConfirm } from "$lib/ui/confirm.svelte";
+  import { scenes, sceneDraft } from "$lib/state/automate-draft.svelte";
+  import { selected, countError, recapture } from "$lib/state/scene-steps";
+  import { runs, runScene } from "$lib/state/scene-run.svelte";
+  import StepList from "./StepList.svelte";
+  import PinButton from "$lib/components/PinButton.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -13,12 +18,22 @@
 
   let { devices, filter = "" }: Props = $props();
 
-  let editingScene = $state<SavedScene | null>(null);
-  let sceneName = $state("");
-  let selectedActionIds = $state<string[]>([]);
-  let recaptureCurrent = $state(false);
-  let busy = $state(false);
-  let formError = $state("");
+  const draft = $derived(scenes.draft);
+  const count = $derived(draft ? selected(draft.list).length : 0);
+  const problem = $derived(countError(count));
+  let deleting = $state(false);
+  const busy = $derived(deleting || scenes.saving);
+  let editor: HTMLElement;
+
+  function startEdit(sc?: SavedScene, capture = true) {
+    if (sc && sc.Id === draft?.id) {
+      editor.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    const data = sc ?? { Id: "", Name: "", Steps: capture ? buildSceneFromState("", devices).Steps : [] };
+    scenes.start(sceneDraft(data, !sc && capture));
+    editor.scrollIntoView({ block: "start" });
+  }
 
   const deleteConfirm = createInlineConfirm();
 
@@ -28,57 +43,11 @@
     return devices.Scenes.filter((sc) => sc.Name.toLowerCase().includes(q));
   });
 
-  function toggleAction(id: string): void {
-    if (selectedActionIds.includes(id)) {
-      selectedActionIds = selectedActionIds.filter((x) => x !== id);
-    } else {
-      selectedActionIds = [...selectedActionIds, id];
-    }
-  }
-
-  function startEdit(sc: SavedScene): void {
-    editingScene = sc;
-    sceneName = sc.Name;
-    selectedActionIds = sc.Steps.filter((st) => st.Type === "action.run" && st.ResourceId)
-      .map((st) => st.ResourceId!)
-      .filter((id) => devices.Actions.some((a) => a.Id === id));
-    recaptureCurrent = false;
-    formError = "";
-  }
-
-  function cancelEdit(): void {
-    editingScene = null;
-    sceneName = "";
-    selectedActionIds = [];
-    recaptureCurrent = false;
-    formError = "";
-  }
-
-  async function runScene(sc: SavedScene): Promise<void> {
-    if (busy) return;
-    busy = true;
-    try {
-      const reply = await appStore.sendCommand("scene.run", sc.Id);
-      const count = reply.Value !== null ? Math.round(reply.Value) : sc.Steps.length;
-      appStore.showToast(t("studio.scenes.ranToast", { name: sc.Name, count }));
-    } catch (err) {
-      appStore.showToast(
-        err instanceof Error ? hostError(null, err.message) : t("studio.scenes.runFailed"),
-        true
-      );
-    } finally {
-      busy = false;
-    }
-  }
-
   async function deleteScene(sc: SavedScene): Promise<void> {
     if (busy) return;
-    busy = true;
+    deleting = true;
     try {
       await appStore.sendCommand("scene.delete", sc.Id);
-      if (editingScene?.Id === sc.Id) {
-        cancelEdit();
-      }
       appStore.showToast(t("studio.scenes.deletedToast", { name: sc.Name }));
     } catch (err) {
       appStore.showToast(
@@ -86,55 +55,27 @@
         true
       );
     } finally {
-      busy = false;
+      deleting = false;
     }
   }
 
   async function saveScene(e: Event): Promise<void> {
     e.preventDefault();
-    formError = "";
-    const trimmed = sceneName.trim();
-    if (!trimmed) {
-      formError = t("studio.scenes.nameRequired");
+    if (!draft || busy || problem) return;
+    if (!draft.name.trim()) {
+      scenes.error = t("studio.scenes.nameRequired");
       return;
     }
-    busy = true;
+    scenes.saving = true;
     try {
-      const extra = devices.Actions.filter((a) => selectedActionIds.includes(a.Id));
-      let scene: SavedScene;
-      const isUpdate = editingScene !== null;
-
-      if (editingScene && !recaptureCurrent) {
-        const deviceSteps: SceneStep[] = editingScene.Steps.filter(
-          (st) => st.Type !== "action.run"
-        );
-        const actionSteps: SceneStep[] = extra.map((act) => ({
-          Type: "action.run",
-          ResourceId: act.Id,
-          Value: null,
-        }));
-        scene = {
-          Id: editingScene.Id,
-          Name: trimmed,
-          Steps: [...deviceSteps, ...actionSteps],
-        };
-      } else {
-        const built = buildSceneFromState(trimmed, devices, extra);
-        scene = editingScene ? { ...built, Id: editingScene.Id } : built;
-      }
-
+      const scene = { Id: draft.id || newUuid(), Name: draft.name.trim(), Steps: selected(draft.list) };
       await appStore.sendCommand("scene.save", null, null, { scene });
-      cancelEdit();
-      appStore.showToast(
-        isUpdate
-          ? t("automate.sceneUpdated", { name: scene.Name })
-          : t("studio.scenes.savedToast", { name: scene.Name })
-      );
+      appStore.showToast(t(draft.id ? "automate.sceneUpdated" : "studio.scenes.savedToast", { name: scene.Name }));
+      scenes.replace();
     } catch (err) {
-      formError =
-        err instanceof Error ? hostError(null, err.message) : t("studio.scenes.saveFailed");
+      scenes.error = err instanceof Error ? err.message : t("studio.scenes.saveFailed");
     } finally {
-      busy = false;
+      scenes.saving = false;
     }
   }
 </script>
@@ -167,7 +108,7 @@
     {:else}
       <div class="item-list">
         {#each filteredScenes as sc (sc.Id)}
-          <div class={["item-card", { "is-editing": editingScene?.Id === sc.Id }]}>
+          <div class={["item-card", { "is-editing": draft?.id === sc.Id }]}>
             <div class="item-card__head">
               <span class="item-card__title">{sc.Name}</span>
               <span class="tag tag--violet">
@@ -179,7 +120,7 @@
               <button
                 type="button"
                 class="btn btn--primary"
-                disabled={busy}
+                disabled={busy || runs.busy}
                 onclick={() => void runScene(sc)}
               >
                 <Icon name="play" size="sm" />
@@ -195,15 +136,7 @@
               >
                 <Icon name="edit" size="sm" />
               </button>
-              <button
-                type="button"
-                class="btn btn--ghost btn--icon"
-                title={t("common.pinToDeck")}
-                aria-label={t("common.pinNamedToDeck", { name: sc.Name })}
-                onclick={() => void appStore.pinToDeck("scene", sc.Id, sc.Name)}
-              >
-                <Icon name="pin" size="sm" />
-              </button>
+              <PinButton iconOnly kind="scene" target={sc.Id} displayTitle={sc.Name} />
               <button
                 type="button"
                 class={[
@@ -212,7 +145,7 @@
                 ]}
                 title={t("studio.scenes.deleteTitle")}
                 aria-label={t("common.deleteNamed", { name: sc.Name })}
-                disabled={busy}
+                disabled={busy || draft?.id === sc.Id || scenes.pending?.id === sc.Id}
                 onclick={() => {
                   deleteConfirm.trigger(sc.Id, () => void deleteScene(sc));
                 }}
@@ -229,74 +162,53 @@
     {/if}
   </article>
 
-  <article class="panel">
-    <div class="panel__head">
-      <div class="panel__title-group">
-        <span class="panel__icon">
-          <Icon name={editingScene ? "edit" : "plus"} />
-        </span>
-        <h3 class="panel__title">
-          {editingScene ? t("automate.editScene") : t("studio.scenes.saveCurrentTitle")}
-        </h3>
-      </div>
+  <article class="panel" bind:this={editor}>
+    <div class="form-actions">
+      <h3 class="panel__title">{draft?.id ? t("automate.editScene") : t("sceneEditor.newScene")}</h3>
+      {#if draft}
+        <button class="btn" disabled={busy} onclick={() => startEdit()}>＋ {t("sceneEditor.newScene")}</button>
+      {/if}
     </div>
-
-    <p class="panel__prose">
-      {t("studio.scenes.saveCurrentDesc")}
-    </p>
-
-    <form class="scene-form" onsubmit={saveScene}>
-      <label class="field">
-        <span class="field__label">{t("studio.scenes.name")}</span>
-        <input
-          class="input"
-          type="text"
-          placeholder={t("studio.scenes.namePlaceholder")}
-          bind:value={sceneName}
-        />
-      </label>
-
-      {#if editingScene}
-        <label class="check-row">
-          <input type="checkbox" bind:checked={recaptureCurrent} />
-          <span>{t("automate.recaptureCurrent")}</span>
-        </label>
-      {/if}
-
-      {#if devices.Actions.length > 0}
-        <div class="field">
-          <span class="field__label">{t("studio.scenes.extraActions")}</span>
-          <div class="check-list">
-            {#each devices.Actions as act (act.Id)}
-              <label class="check-row">
-                <input
-                  type="checkbox"
-                  checked={selectedActionIds.includes(act.Id)}
-                  onchange={() => toggleAction(act.Id)}
-                />
-                <span>{act.Name}</span>
-              </label>
-            {/each}
-          </div>
-        </div>
-      {/if}
-
-      {#if formError}
-        <p class="notice-inline notice-inline--danger" role="alert">{formError}</p>
-      {/if}
-
+    {#if !draft || !draft.id}
       <div class="form-actions">
-        <button type="submit" class="btn btn--primary" disabled={busy}>
-          <Icon name="check" size="sm" />
-          <span>{editingScene ? t("automate.updateScene") : t("studio.scenes.saveCurrent")}</span>
-        </button>
-        {#if editingScene}
-          <button type="button" class="btn" disabled={busy} onclick={cancelEdit}>
-            {t("common.cancel")}
-          </button>
-        {/if}
+        <button class={["btn", { "btn--primary": !draft || draft.capture }]} disabled={busy}
+          onclick={() => startEdit()}>{t("sceneEditor.capture")}</button>
+        <button class={["btn", { "btn--primary": draft && !draft.capture }]} disabled={busy}
+          onclick={() => startEdit(undefined, false)}>{t("sceneEditor.blank")}</button>
       </div>
-    </form>
+    {/if}
+    {#if draft}
+      <form onsubmit={saveScene}>
+        <fieldset disabled={busy} class="scene-form">
+          <label class="field">
+            <span class="field__label">{t("studio.scenes.name")}</span>
+            <input class="input" maxlength="100" placeholder={t("studio.scenes.namePlaceholder")} bind:value={draft.name} />
+          </label>
+          <div class="form-actions">
+            <strong>{t("sceneEditor.count", { count })}</strong>
+            <button type="button" class="btn" onclick={() => recapture(draft.list, devices)}>{t("sceneEditor.refresh")}</button>
+          </div>
+          {#if problem && scenes.pending}<span role="status">{t(`sceneEditor.${problem}`)}</span>{/if}
+          {#if scenes.pending}
+            <strong>{t("sceneEditor.dirty")}</strong>
+            <div class="form-actions">
+              <button class="btn btn--primary" disabled={!!problem}>{t("common.save")}</button>
+              <button type="button" class="btn" onclick={() => scenes.replace()}>{t("sceneEditor.discard")}</button>
+              <button type="button" class="btn" onclick={() => scenes.pending = null}>{t("sceneEditor.continue")}</button>
+            </div>
+          {/if}
+          {#if scenes.error}<span class="notice-inline notice-inline--danger" role="alert">{scenes.error}</span>{/if}
+          <StepList list={draft.list} {devices} />
+          {#if !scenes.pending}
+            {#if problem}<span role="status">{t(`sceneEditor.${problem}`)}</span>{/if}
+            <div class="form-actions">
+              <button type="submit" class="btn btn--primary" disabled={!!problem}>{t("common.save")}</button>
+              <button type="button" class="btn" onclick={() => scenes.replace(null)}>{t("common.cancel")}</button>
+            </div>
+          {/if}
+        </fieldset>
+      </form>
+    {/if}
   </article>
 </div>
 
@@ -378,6 +290,7 @@
   }
 
   .item-card__title {
+    overflow-wrap: anywhere;
     font-size: var(--type-heading);
     font-weight: 600;
   }
@@ -390,41 +303,24 @@
   }
 
   .scene-form {
+    min-width: 0;
+    margin: 0;
+    border: none;
+    padding: 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
 
   .form-actions {
+    flex-wrap: wrap;
+    justify-content: space-between;
     display: flex;
     align-items: center;
     gap: 8px;
   }
 
-  .check-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .check-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: var(--touch-min);
-    padding: 6px 10px;
-    border-radius: var(--radius-control);
-    background: var(--bg-inset);
-    border: 1px solid var(--border-subtle);
-    font-size: var(--type-caption);
-    cursor: pointer;
-  }
-
-  .check-row input {
-    width: 16px;
-    height: 16px;
-    accent-color: var(--accent-solid);
-  }
+  .form-actions button { min-height: 40px; }
 
   @media (max-width: 859px) {
     .studio-grid {

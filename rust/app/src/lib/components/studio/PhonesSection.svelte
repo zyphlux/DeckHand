@@ -2,6 +2,7 @@
   import type { DeviceState } from "$lib/api/types";
   import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
+  import PinButton from "$lib/components/PinButton.svelte";
   import Icon from "$lib/icons/Icon.svelte";
 
   interface Props {
@@ -127,14 +128,12 @@
           </span>
         </button>
 
-        <button
-          type="button"
-          class="btn btn--ghost"
-          onclick={() => void appStore.pinToDeck("bluetooth", phone.Id, phone.Name)}
-        >
-          <Icon name="pin" size="sm" />
-          <span>{t("common.pinToDeck")}</span>
-        </button>
+        <PinButton
+          kind="bluetooth"
+          target={phone.Id}
+          displayTitle={phone.Name}
+          label={t("common.pinToDeck")}
+        />
       </div>
     </article>
   {/each}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DeckWidget, DeviceState, PresetCommand } from "$lib/api/types";
+  import type { DeckPage, DeckWidget, DeviceState, PresetCommand } from "$lib/api/types";
   import {
     ACCENT_OPTIONS,
     accentCssVar,
@@ -17,8 +17,13 @@
     PRESET_COMMANDS,
     shortName,
   } from "$lib/deck/rules";
+  import {
+    presetTargetSpec,
+    resolveTargetChoices,
+    targetSpec,
+  } from "$lib/deck/targets";
   import type { ApplyOptions } from "$lib/deck/session.svelte";
-  import { isSystemWidgetTitle, t } from "$lib/i18n/index.svelte";
+  import { displayPageName, isSystemWidgetTitle, t } from "$lib/i18n/index.svelte";
   import { ICON_PICKER_OPTIONS } from "$lib/icons/catalog";
   import Icon from "$lib/icons/Icon.svelte";
   import { pickLaunchTarget, type InstalledApp, type PickerTab } from "$lib/api/launcher";
@@ -30,9 +35,16 @@
     widget: DeckWidget | null;
     columns: number;
     devices: DeviceState;
+    pages?: DeckPage[];
+    currentPageId?: string;
+    homePageId?: string;
+    flyoutPageId?: string | null;
+    editing?: boolean;
+    docked?: boolean;
     sheetOpen: boolean;
     onCloseSheet: () => void;
     onUpdateWidget: (next: DeckWidget, opts?: ApplyOptions) => string | null;
+    onMoveToPage?: (targetPageId: string) => void;
     onRemoveWidget: (id: string) => void;
   }
 
@@ -40,9 +52,16 @@
     widget,
     columns,
     devices,
+    pages = [],
+    currentPageId = "",
+    homePageId = "",
+    flyoutPageId = null,
+    editing = false,
+    docked = false,
     sheetOpen,
     onCloseSheet,
     onUpdateWidget,
+    onMoveToPage,
     onRemoveWidget,
   }: Props = $props();
 
@@ -210,47 +229,21 @@
     availableItemPool.filter((d) => !items.includes(d.id))
   );
 
-  const targetChoices = $derived.by(() => {
-    if (kind === "audio-device") {
-      return devices.Audio.Devices.map((d) => ({ id: d.Id, name: shortName(d.Name) }));
-    }
-    if (kind === "display-brightness" || kind === "display-sdr" || kind === "hdr") {
-      return devices.Displays.map((d) => ({ id: d.Id, name: shortName(d.Name) }));
-    }
-    if (kind === "app-volume") {
-      return (devices.Apps ?? []).map((a) => ({ id: a.Id, name: a.Name }));
-    }
-    if (kind === "action") {
-      return devices.Actions.map((a) => ({ id: a.Id, name: a.Name }));
-    }
-    if (kind === "scene") {
-      return devices.Scenes.map((s) => ({ id: s.Id, name: s.Name }));
-    }
-    if (kind === "bluetooth") {
-      return devices.Bluetooth.map((b) => ({ id: b.Id, name: shortName(b.Name) }));
-    }
-    if (kind === "preset") {
-      if (presetMeta.targetType === "display") {
-        return devices.Displays.map((d) => ({ id: d.Id, name: shortName(d.Name) }));
-      }
-      if (presetMeta.targetType === "app") {
-        return (devices.Apps ?? []).map((a) => ({ id: a.Id, name: a.Name }));
-      }
-    }
-    return [] as Array<{ id: string; name: string }>;
-  });
+  const targetResolution = $derived(resolveTargetChoices(kind, devices, command));
+  const targetChoices = $derived(targetResolution.candidates);
+  const showTargetSelect = $derived(targetResolution.supportsTarget);
 
-  const showTargetSelect = $derived(
-    kind === "audio-device" ||
-      kind === "display-brightness" ||
-      kind === "display-sdr" ||
-      kind === "hdr" ||
-      kind === "app-volume" ||
-      kind === "action" ||
-      kind === "scene" ||
-      kind === "bluetooth" ||
-      (kind === "preset" && presetMeta.targetType !== "none")
-  );
+  const otherPages = $derived(pages.filter((p) => p.Id !== currentPageId));
+
+  function formatMovePageLabel(page: DeckPage): string {
+    const label = displayPageName(page.Name);
+    const isHome = page.Id === homePageId;
+    const isFlyout = Boolean(flyoutPageId && page.Id === flyoutPageId);
+    if (isHome && isFlyout) return t("header.homeTraySuffix", { name: label });
+    if (isHome) return t("header.homeSuffix", { name: label });
+    if (isFlyout) return t("header.traySuffix", { name: label });
+    return label;
+  }
 
   const hasOfflineSavedTarget = $derived(
     showTargetSelect && target.length > 0 && !targetChoices.some((c) => c.id === target)
@@ -270,29 +263,17 @@
   );
 
   const sizePresets = $derived.by(() => {
-    const raw: Array<{ w: number; h: number }> = [
-      { w: 1, h: 1 },
-      { w: 2, h: 1 },
-      { w: Math.min(4, columns), h: 1 },
-      { w: Math.min(2, columns), h: 2 },
-      { w: Math.min(4, columns), h: 2 },
-      { w: Math.min(4, columns), h: 3 },
+    const sW = 1;
+    const sH = 1;
+    const mW = Math.max(1, Math.min(2, columns));
+    const mH = 1;
+    const lW = columns > 2 ? Math.min(4, columns) : mW;
+    const lH = columns > 2 ? 1 : 2;
+    return [
+      { key: "S", label: t("addFlow.sizeSmall"), w: sW, h: sH, dim: `${sW}×${sH}` },
+      { key: "M", label: t("addFlow.sizeMedium"), w: mW, h: mH, dim: `${mW}×${mH}` },
+      { key: "L", label: t("addFlow.sizeLarge"), w: lW, h: lH, dim: `${lW}×${lH}` },
     ];
-    if (columns > 4) {
-      raw.push({ w: columns, h: 1 });
-    }
-    const seen = new Set<string>();
-    const list: Array<{ w: number; h: number; label: string }> = [];
-    for (const p of raw) {
-      const w = Math.max(1, Math.min(columns, p.w));
-      const h = Math.max(1, Math.min(MAX_WIDGET_HEIGHT, p.h));
-      const key = `${w}x${h}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        list.push({ w, h, label: `${w}×${h}` });
-      }
-    }
-    return list;
   });
 
   function commitPatch(patch: Partial<DeckWidget>, opts?: ApplyOptions): void {
@@ -322,22 +303,13 @@
     let nextCmd: PresetCommand | undefined = undefined;
     let nextVal: number | undefined = undefined;
 
-    if (nextKind === "audio-device") {
-      target = (devices.Audio.Devices.find((d) => !d.IsDefault) ?? devices.Audio.Devices[0])?.Id ?? "";
-    } else if (nextKind === "display-brightness" || nextKind === "display-sdr" || nextKind === "hdr") {
-      target = devices.Displays[0]?.Id ?? "";
-    } else if (nextKind === "app-volume") {
-      target = devices.Apps?.[0]?.Id ?? "";
-    } else if (nextKind === "action") {
-      target = devices.Actions[0]?.Id ?? "";
-    } else if (nextKind === "scene") {
-      target = devices.Scenes[0]?.Id ?? "";
-    } else if (nextKind === "bluetooth") {
-      target = devices.Bluetooth[0]?.Id ?? "";
-    } else if (nextKind === "launch") {
+    const spec = targetSpec(nextKind, devices);
+    if (spec.mode === "list") {
+      target = spec.candidates.length === 1 ? spec.candidates[0].id : "";
+    } else if (spec.mode === "launch") {
       target = "ms-settings:sound";
       manualLaunchOpen = true;
-    } else if (nextKind === "preset") {
+    } else if (spec.mode === "preset") {
       command = "audio.volume.set";
       presetValue = 50;
       nextCmd = "audio.volume.set";
@@ -432,13 +404,9 @@
 
   function handlePresetCommandChange(nextCmd: string): void {
     command = nextCmd as PresetCommand;
-    const pMeta = getPresetCommandMeta(nextCmd);
-    let nextTarget: string | null = null;
-    if (pMeta.targetType === "display") {
-      nextTarget = devices.Displays[0]?.Id ?? null;
-    } else if (pMeta.targetType === "app") {
-      nextTarget = devices.Apps?.[0]?.Id ?? null;
-    }
+    const pSpec = presetTargetSpec(nextCmd, devices);
+    const nextTarget =
+      pSpec.needsTarget && pSpec.candidates.length === 1 ? pSpec.candidates[0].id : null;
     target = nextTarget ?? "";
     commitPatch({ Command: command, Target: nextTarget, Value: presetValue });
   }
@@ -536,14 +504,25 @@
 </script>
 
 {#if sheetOpen}
-  <button
-    type="button"
-    class="inspector-backdrop"
-    aria-label={t("inspector.closeAria")}
-    onclick={onCloseSheet}
-  ></button>
+  {#if !docked && !editing}
+    <button
+      type="button"
+      class="inspector-backdrop"
+      aria-label={t("inspector.closeAria")}
+      onclick={onCloseSheet}
+    ></button>
+  {/if}
 
-  <aside class="inspector" aria-label={t("inspector.title")}>
+  <aside
+    class={[
+      "inspector",
+      {
+        "is-docked": docked,
+        "is-bottom-sheet": !docked && editing,
+      },
+    ]}
+    aria-label={t("inspector.title")}
+  >
     <div class="inspector__head">
       <h2 class="inspector__title">{t("inspector.title")}</h2>
       <button
@@ -932,22 +911,24 @@
         {/if}
       </div>
 
-      <!-- Size presets + fine steppers -->
+      <!-- Size chips (S/M/L) + fine steppers -->
       <div class="field">
         <span class="field__label">
           {t("inspector.sizeLabel", { w: widget.Width, h: widget.Height })}
         </span>
         <div class="preset-sizes">
-          {#each sizePresets as p (p.label)}
+          {#each sizePresets as p (p.key)}
             <button
               type="button"
               class={[
                 "size-chip",
                 { "is-active": widget.Width === p.w && widget.Height === p.h },
               ]}
+              aria-pressed={widget.Width === p.w && widget.Height === p.h}
               onclick={() => applySizePreset(p.w, p.h)}
             >
-              {p.label}
+              <span class="size-chip__label">{p.label}</span>
+              <span class="size-chip__dim tabular">{p.dim}</span>
             </button>
           {/each}
         </div>
@@ -992,10 +973,36 @@
         </div>
       </div>
 
-      <!-- Coordinates -->
+      <!-- Move to page -->
+      {#if otherPages.length > 0 && onMoveToPage}
+        <label class="field">
+          <span class="field__label">{t("addFlow.moveToPage")}</span>
+          <select
+            class="select"
+            value=""
+            onchange={(e) => {
+              const sel = e.currentTarget as HTMLSelectElement;
+              const destId = sel.value;
+              sel.value = "";
+              if (destId) onMoveToPage(destId);
+            }}
+          >
+            <option value="">{t("addFlow.moveToPagePlaceholder")}</option>
+            {#each otherPages as p (p.Id)}
+              <option value={p.Id}>{formatMovePageLabel(p)}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+
+      <!-- Advanced (collapsed by default): grid coordinates -->
       <details class="coord-details">
-        <summary>{t("inspector.gridCoords", { x: widget.X, y: widget.Y })}</summary>
+        <summary class="coord-summary">
+          <span>{t("addFlow.advanced")}</span>
+          <span class="coord-summary__pos tabular">({widget.X}, {widget.Y})</span>
+        </summary>
         <form class="coord-form" onsubmit={handleApplyCoords}>
+          <span class="field-hint">{t("inspector.gridCoords", { x: widget.X, y: widget.Y })}</span>
           <div class="coord-grid">
             <label class="field">
               <span class="field__label">{t("inspector.colX")}</span>
@@ -1076,6 +1083,45 @@
     gap: 10px;
     z-index: 45;
     animation: inspectorSlideIn var(--dur-panel) var(--ease-panel);
+  }
+
+  .inspector.is-docked {
+    position: relative;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    width: 312px;
+    flex-shrink: 0;
+    height: 100%;
+    border-left: 1px solid var(--border-subtle);
+    box-shadow: none;
+    z-index: 5;
+    animation: none;
+  }
+
+  .inspector.is-bottom-sheet {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 52vh;
+    border-left: none;
+    border-top: 1px solid var(--border-strong);
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.36);
+    animation: inspectorSlideUp var(--dur-panel) var(--ease-panel);
+  }
+
+  @keyframes inspectorSlideUp {
+    from {
+      opacity: 0;
+      transform: translateY(18px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
 
   @keyframes inspectorSlideIn {
@@ -1509,21 +1555,36 @@
   }
 
   .preset-sizes {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
   }
 
   .size-chip {
-    height: 28px;
-    padding: 0 9px;
-    border-radius: 5px;
+    min-height: var(--touch-min);
+    padding: 4px 8px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);
     background: var(--bg-inset);
     color: var(--text-secondary);
-    font-family: var(--font-display);
-    font-variant-numeric: tabular-nums;
-    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition:
+      border-color var(--dur-snap) var(--ease-snap),
+      background-color var(--dur-snap) var(--ease-snap),
+      color var(--dur-snap) var(--ease-snap);
+  }
+
+  .size-chip__label {
+    font-size: var(--type-body);
+    font-weight: 600;
+  }
+
+  .size-chip__dim {
+    font-size: 11px;
+    opacity: 0.78;
   }
 
   .size-chip:hover {
@@ -1544,7 +1605,7 @@
   }
 
   .size-btn {
-    height: 32px;
+    min-height: 36px;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);
     background: var(--bg-raised);
@@ -1570,22 +1631,35 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
     background: var(--bg-inset);
-    padding: 7px 9px;
+    padding: 8px 10px;
   }
 
-  .coord-details summary {
+  .coord-summary {
     cursor: pointer;
-    font-size: 11px;
+    min-height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: var(--type-caption);
     font-weight: 500;
     color: var(--text-secondary);
     list-style: none;
+  }
+
+  .coord-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .coord-summary__pos {
+    font-size: 11px;
+    color: var(--text-muted);
   }
 
   .coord-form {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    margin-top: 8px;
+    margin-top: 10px;
   }
 
   .coord-grid {
@@ -1595,7 +1669,7 @@
   }
 
   .coord-apply {
-    min-height: 32px;
+    min-height: var(--touch-min);
     font-size: var(--type-caption);
   }
 
@@ -1604,14 +1678,14 @@
     margin-top: 2px;
   }
 
-  @media (max-width: 559px) {
-    .inspector {
+  @media (max-width: 859px) {
+    .inspector:not(.is-docked) {
       top: auto;
       left: 0;
       right: 0;
       bottom: 0;
       width: 100%;
-      max-height: 82vh;
+      max-height: 54vh;
       border-left: none;
       border-top: 1px solid var(--border-strong);
       border-radius: var(--radius-panel) var(--radius-panel) 0 0;

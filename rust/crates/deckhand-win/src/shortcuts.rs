@@ -86,7 +86,7 @@ fn launch(target: &str) -> Result<()> {
     let web = target.split_once("://").is_some_and(|(scheme, _)| {
         scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
     });
-    if !web && !Path::new(target).exists() {
+    if !web && !deckhand_core::workflow::picker_target(target) && !Path::new(target).exists() {
         return Err(Invalid("快捷操作目标不存在"));
     }
     open(target)

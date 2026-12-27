@@ -10,6 +10,7 @@
   } from "$lib/deck/rules";
   import { hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
+  import { runs, runScene } from "$lib/state/scene-run.svelte";
   import Icon from "$lib/icons/Icon.svelte";
   import ControlFrame from "./ControlFrame.svelte";
   import AppIcon from "$lib/components/launcher/AppIcon.svelte";
@@ -76,12 +77,11 @@
       return {
         label,
         icon: widget.Icon || "scene",
-        disabled: !sc,
+        disabled: !sc || runs.busy,
         tooltip: sc ? sc.Name : t("controls.button.sceneMissing"),
         run: async () => {
           if (!sc) return;
-          await appStore.sendCommand("scene.run", sc.Id);
-          appStore.showToast(t("controls.button.sceneApplied", { name: sc.Name }));
+          return runScene(sc);
         },
       };
     }
@@ -209,7 +209,7 @@
     if (model.disabled || busy) return;
     busy = true;
     try {
-      await model.run();
+      if ((await model.run()) === false) return;
       flashed = true;
       if (flashTimer !== null) clearTimeout(flashTimer);
       flashTimer = setTimeout(() => {
@@ -247,6 +247,11 @@
   {onStartResize}
 >
   <div class={["btn-body", { "is-wide": wideRow, "is-active": flashed }]}>
+    {#if widget.Kind === "scene" && widget.Target && runs.badges[widget.Target] !== undefined}
+      <span class={["badge", { "failed": !runs.badges[widget.Target] }]}>
+        {runs.badges[widget.Target] ? "✓" : "⚠"}
+      </span>
+    {/if}
     <span class="btn-icon" aria-hidden="true">
       {#if shellIconTarget}
         <AppIcon target={shellIconTarget} size={showLabel ? 28 : 36} fallback={model.icon} />
@@ -261,7 +266,16 @@
 </ControlFrame>
 
 <style>
+  .badge {
+    position: absolute;
+    top: 2px;
+    right: 4px;
+    color: var(--sage);
+    font-weight: 700;
+  }
+  .badge.failed { color: var(--ochre); }
   .btn-body {
+    position: relative;
     width: 100%;
     height: 100%;
     padding: 6px 6px;

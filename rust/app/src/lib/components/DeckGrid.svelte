@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { setContext } from "svelte";
   import type {
     DeckPage,
     DeckProfile,
@@ -6,6 +7,10 @@
     DeviceState,
     MetricsSnapshot,
   } from "$lib/api/types";
+  import {
+    DECK_GRID_CONTEXT_KEY,
+    type DeckGridContext,
+  } from "$lib/deck/grid-context";
   import {
     canPlaceWidget,
     computeStackedLayout,
@@ -26,6 +31,7 @@
     now: Date;
     editing: boolean;
     selectedWidgetId: string | null;
+    highlightedWidgetId?: string | null;
     flipDir?: "next" | "prev" | null;
     flipSeq?: number;
     flyout?: boolean;
@@ -33,6 +39,8 @@
     onOpenInspector?: (id: string) => void;
     onContextMenu?: (widget: DeckWidget, x: number, y: number) => void;
     onUpdateWidget?: (widget: DeckWidget) => void;
+    onMoveStacked?: (widgetId: string, delta: -1 | 1) => void;
+    onStackedChange?: (stacked: boolean) => void;
     onDropKind?: (kind: string, col: number, row: number) => void;
     onReject?: (message: string) => void;
   }
@@ -47,6 +55,7 @@
     now,
     editing,
     selectedWidgetId,
+    highlightedWidgetId = null,
     flipDir = null,
     flipSeq = 0,
     flyout = false,
@@ -54,6 +63,8 @@
     onOpenInspector,
     onContextMenu,
     onUpdateWidget,
+    onMoveStacked,
+    onStackedChange,
     onDropKind,
     onReject,
   }: Props = $props();
@@ -110,6 +121,42 @@
   const renderedWidgets = $derived(
     stackedLayout ? stackedLayout.ordered : page.Widgets
   );
+
+  const stackedIndexById = $derived.by(() => {
+    const map = new Map<string, number>();
+    const list = stackedLayout?.ordered ?? [];
+    for (let i = 0; i < list.length; i++) {
+      map.set(list[i].Id, i);
+    }
+    return map;
+  });
+
+  $effect(() => {
+    onStackedChange?.(stacked);
+  });
+
+  $effect(() => {
+    const targetId = highlightedWidgetId;
+    if (!targetId || !gridEl) return;
+    queueMicrotask(() => {
+      const el = gridEl?.querySelector<HTMLElement>(`[data-widget-id="${targetId}"]`);
+      el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  });
+
+  setContext<DeckGridContext>(DECK_GRID_CONTEXT_KEY, {
+    canMoveUp: (widgetId) => (stackedIndexById.get(widgetId) ?? 0) > 0,
+    canMoveDown: (widgetId) => {
+      const idx = stackedIndexById.get(widgetId);
+      const count = stackedLayout?.ordered.length ?? 0;
+      return idx !== undefined && idx < count - 1;
+    },
+    onMoveStacked: (widgetId, delta) => {
+      onMoveStacked?.(widgetId, delta);
+    },
+    hasStackedReorder: () => Boolean(onMoveStacked),
+    highlightedWidgetId: () => highlightedWidgetId,
+  });
 
   const editSlots = $derived.by(() => {
     if (!editing || stacked) return [] as Array<{ x: number; y: number }>;
