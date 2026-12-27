@@ -7,7 +7,7 @@
   import Icon from "$lib/icons/Icon.svelte";
   import ViewTopBar from "$lib/components/shell/ViewTopBar.svelte";
 
-  const APP_VERSION = "0.1.0";
+  const APP_VERSION = "0.1.1";
 
   let scrollEl: HTMLDivElement | undefined = $state();
   let busy = $state(false);
