@@ -210,6 +210,8 @@ There is a **single top bar per view (44 px):**
 - **Navigation keyboard:** Ctrl+1…4 switch views. The rail is fully keyboard-reachable with a visible focus ring.
 - The last view and page are remembered in `localStorage` and restored on open.
 - **Flyout:** its pencil opens main → Control in edit mode on the flyout page (creating and autosaving a tray page if none exists yet). A small "打开 DeckHand / Open DeckHand" link sits at the bottom.
+  - The window is 356 px wide and as tall as its content: it opens hidden, the page measures itself and calls `fit_flyout(height)`, and Rust clamps the height (160–640 px, and never taller than the work area), anchors the window 12 px from the bottom-right corner of the work area, and shows it. If the page never calls, Rust shows it at 480 px after 700 ms.
+  - A picker whose chips don't fit scrolls sideways: the hidden side fades out, a mouse wheel scrolls it, and the current choice is kept in view.
 - **Destructive deck actions** (remove control, delete page) execute immediately and show a 6 s toast with **撤销 / Undo**, replacing the 3 s two-click inline confirm. (Automate views keep inline confirm until migrated.)
 
 ## 9. Complete bilingual coverage

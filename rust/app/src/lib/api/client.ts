@@ -1320,6 +1320,11 @@ export function openWindow(kind: "main" | "flyout", view?: string): Promise<void
   return native<void>("open_window", { kind, view });
 }
 
+/** Resizes the tray flyout to its content (logical px) and shows it. */
+export function fitFlyout(height: number): Promise<void> {
+  return native<void>("fit_flyout", { height });
+}
+
 export const PENDING_EDIT_STORAGE_KEY = "deckhand.pending-edit";
 const PENDING_EDIT_TTL_MS = 15_000;
 

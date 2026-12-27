@@ -37,6 +37,9 @@
   let busyId = $state<string | null>(null);
   let stripEl: HTMLDivElement | undefined = $state();
   let layoutMode = $state<"equal" | "natural-fit" | "scroll">("equal");
+  // Which ends of a scrolling strip hide more chips; drives the edge fades.
+  let moreBefore = $state(false);
+  let moreAfter = $state(false);
 
   interface PickerChip {
     id: string;
@@ -177,12 +180,64 @@
     if (typeof ResizeObserver === "undefined") {
       return () => cancelAnimationFrame(raf);
     }
-    const ro = new ResizeObserver(() => measureChips());
+    const ro = new ResizeObserver(() => {
+      measureChips();
+      updateOverflow();
+    });
     ro.observe(strip);
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
     };
+  });
+
+  function updateOverflow(): void {
+    const strip = stripEl;
+    if (!strip || layoutMode !== "scroll") {
+      moreBefore = moreAfter = false;
+      return;
+    }
+    moreBefore = strip.scrollLeft > 1;
+    moreAfter = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+  }
+
+  // Keep the current device visible when the strip scrolls, e.g. the third of
+  // three outputs in the narrow tray panel.
+  $effect(() => {
+    const activeIndex = model.chips.findIndex((c) => c.active);
+    const strip = stripEl;
+    const scrolling = layoutMode === "scroll";
+    // Wait a frame: the scroll-mode chip widths land after this effect runs.
+    const raf = requestAnimationFrame(() => {
+      const chip = strip?.querySelectorAll<HTMLElement>(".picker-chip")[activeIndex];
+      if (strip && scrolling && chip) {
+        const left =
+          chip.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+        const right = left + chip.offsetWidth;
+        if (left < strip.scrollLeft || right > strip.scrollLeft + strip.clientWidth) {
+          strip.scrollLeft = Math.max(0, left - 24);
+        }
+      }
+      updateOverflow();
+    });
+    return () => cancelAnimationFrame(raf);
+  });
+
+  /** A mouse wheel has no horizontal axis; let it move a scrolling strip. */
+  function handleWheel(e: WheelEvent): void {
+    const strip = stripEl;
+    if (!strip || layoutMode !== "scroll" || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const before = strip.scrollLeft;
+    strip.scrollLeft += e.deltaY;
+    if (strip.scrollLeft !== before) e.preventDefault();
+  }
+
+  // Attached by hand: preventDefault needs a non-passive wheel listener.
+  $effect(() => {
+    const strip = stripEl;
+    if (!strip) return;
+    strip.addEventListener("wheel", handleWheel, { passive: false });
+    return () => strip.removeEventListener("wheel", handleWheel);
   });
 
   async function handleSelect(chip: PickerChip): Promise<void> {
@@ -238,10 +293,13 @@
               "is-equal": layoutMode === "equal",
               "is-natural-fit": layoutMode === "natural-fit",
               "is-scroll": layoutMode === "scroll",
+              "more-before": moreBefore,
+              "more-after": moreAfter,
             },
           ]}
           role="radiogroup"
           aria-label={model.ariaLabel}
+          onscroll={updateOverflow}
         >
           {#each model.chips as chip (chip.id)}
             <button
@@ -334,6 +392,25 @@
 
   .picker-strip::-webkit-scrollbar {
     display: none;
+  }
+
+  /* Fade the edge that hides more chips so a cut-off chip reads as "scroll". */
+  .picker-strip.more-after {
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+
+  .picker-strip.more-before {
+    mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
+  }
+
+  .picker-strip.more-before.more-after {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 28px,
+      #000 calc(100% - 28px),
+      transparent
+    );
   }
 
   .picker-chip {
