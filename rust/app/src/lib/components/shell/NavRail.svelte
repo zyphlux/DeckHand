@@ -26,6 +26,13 @@
     { view: "settings", labelKey: "nav.settings", icon: "settings", shortcut: "Ctrl+4" },
   ] as const;
 
+  // Reading the cache here keeps the check in the main window; the flyout never marks a release as seen.
+  $effect(() => {
+    void appStore.loadUpdate();
+  });
+
+  const updateBadge = $derived(appStore.update?.Available === true);
+
   const themeLabel = $derived(
     appStore.theme === "dark" ? t("nav.switchToLight") : t("nav.switchToDark")
   );
@@ -43,12 +50,19 @@
         type="button"
         class={["nav-btn", { "is-active": activeView === item.view }]}
         aria-current={activeView === item.view ? "page" : undefined}
-        aria-label={t(item.labelKey)}
-        title={`${t(item.labelKey)} (${item.shortcut})`}
+        aria-label={item.view === "settings" && updateBadge
+          ? `${t(item.labelKey)}, ${t("update.navBadge")}`
+          : t(item.labelKey)}
+        title={item.view === "settings" && updateBadge
+          ? `${t(item.labelKey)} (${item.shortcut}), ${t("update.navBadge")}`
+          : `${t(item.labelKey)} (${item.shortcut})`}
         onclick={() => onSelectView(item.view)}
       >
         <span class="nav-btn__icon" aria-hidden="true">
           <Icon name={item.icon} size="md" />
+          {#if item.view === "settings" && updateBadge}
+            <span class="nav-btn__badge"></span>
+          {/if}
         </span>
         <span class="nav-btn__label">{t(item.labelKey)}</span>
       </button>
@@ -161,10 +175,22 @@
   }
 
   .nav-btn__icon {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+  }
+
+  .nav-btn__badge {
+    position: absolute;
+    top: -2px;
+    right: -3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--bg-surface);
   }
 
   .nav-btn.is-active .nav-btn__icon {

@@ -52,7 +52,9 @@ C# reference app: build with `build.ps1`, start with `start.cmd`, verify with `s
 
 The installer recognises an existing DeckHand installation by its identifier, `com.deckhand.app`. When the installed version is older, it upgrades in place: one confirmation page, the same folder, no uninstall step. Your layout, scenes, settings, autostart and shortcuts are kept. DeckHand closes during the upgrade and starts again afterwards. Running the same version offers repair or uninstall, and an older installer can't replace a newer version.
 
-For a release, raise the version in `rust/app/src-tauri/tauri.conf.json` (the installer's version) and keep `rust/app/package.json` and `rust/app/src-tauri/Cargo.toml` in step. Never change `identifier` or `productName`, or installers stop recognising existing installations. The installer script is `rust/app/src-tauri/installer.nsi`, Tauri's template with the DeckHand upgrade changes marked; re-sync it when upgrading `@tauri-apps/cli`.
+For a release, raise the version in `rust/app/src-tauri/tauri.conf.json` (the installer's version) and keep `rust/app/package.json`, `rust/app/src-tauri/Cargo.toml` and `[workspace.package] version` in `rust/Cargo.toml` in step (the tray compares that one against GitHub; a host test fails if it drifts). Never change `identifier` or `productName`, or installers stop recognising existing installations. The installer script is `rust/app/src-tauri/installer.nsi`, Tauri's template with the DeckHand upgrade changes marked; re-sync it when upgrading `@tauri-apps/cli`.
+
+DeckHand checks this repository's GitHub releases for a newer version: the tray every 6 hours, or **Settings → Software update → Check for updates** on demand. When it finds one, the tray shows a notification once per release, and Settings shows the notes and a Download button that opens the release page. Pre-releases count. Nothing is downloaded or installed automatically; run the new installer to upgrade in place. Automatic checks can be turned off in the same section. The result is cached in `update-check.json`.
 
 ### Repository layout
 
@@ -150,7 +152,9 @@ C# 参考版本：运行 `build.ps1` 构建，双击 `start.cmd` 启动，`scrip
 
 安装程序通过标识 `com.deckhand.app` 识别已安装的 DeckHand。若已安装的版本较旧，会原地升级：只有一个确认页，沿用原文件夹，不先卸载。布局、场景、设置、开机启动和快捷方式都会保留。升级期间 DeckHand 会暂时关闭，完成后自动重新启动。运行相同版本的安装程序会提供修复或卸载；旧版本安装程序不能覆盖新版本。
 
-发布新版本时，提高 `rust/app/src-tauri/tauri.conf.json` 中的版本号（即安装程序版本），并同步 `rust/app/package.json` 与 `rust/app/src-tauri/Cargo.toml`。不要修改 `identifier` 或 `productName`，否则安装程序将无法识别已有安装。安装脚本为 `rust/app/src-tauri/installer.nsi`，基于 Tauri 模板并标注了 DeckHand 的升级改动；升级 `@tauri-apps/cli` 时需要同步该文件。
+发布新版本时，提高 `rust/app/src-tauri/tauri.conf.json` 中的版本号（即安装程序版本），并同步 `rust/app/package.json`、`rust/app/src-tauri/Cargo.toml` 以及 `rust/Cargo.toml` 中的 `[workspace.package] version`（托盘用它与 GitHub 比较版本；不一致时主机测试会失败）。不要修改 `identifier` 或 `productName`，否则安装程序将无法识别已有安装。安装脚本为 `rust/app/src-tauri/installer.nsi`，基于 Tauri 模板并标注了 DeckHand 的升级改动；升级 `@tauri-apps/cli` 时需要同步该文件。
+
+DeckHand 会检查本仓库的 GitHub Releases 是否有新版本：托盘每 6 小时自动检查一次，也可以在 **设置 → 软件更新 → 检查更新** 手动检查。发现新版本时，托盘对每个版本只弹一次提醒；设置页会显示更新内容和「前往下载」按钮，点击打开发布页。预览版也算在内。不会自动下载或安装，运行新的安装程序即可覆盖升级。可以在同一区块关闭自动检查。检查结果缓存在 `update-check.json`。
 
 ### 目录结构
 

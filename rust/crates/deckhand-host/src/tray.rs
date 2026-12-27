@@ -23,6 +23,8 @@ const RECREATE: u32 = WM_APP + 3;
 // Explorer delivers the tray callback as a sent message, which bypasses the
 // queue. The window proc re-posts it here so the loop can act on it.
 const CLICK_QUEUED: u32 = WM_APP + 4;
+// Posted by the update watcher after a check finds a release to announce.
+const UPDATE_FOUND: u32 = WM_APP + 5;
 
 const ICON: &[u8] = include_bytes!("deckhand.ico");
 
@@ -63,6 +65,8 @@ enum Action {
     Open(&'static str),
     Exit,
 }
+/// The UI window argument that opens Settings at the update section.
+const UPDATE_WINDOW: &str = "update";
 fn action(id: i32) -> Option<Action> {
     match id {
         1 => Some(Action::Open("main")),
@@ -98,6 +102,8 @@ struct Labels {
     devices: &'static str,
     quit: &'static str,
     tip: &'static str,
+    update_title: &'static str,
+    update_body: &'static str,
 }
 
 fn labels(dir: &Path, system: &str) -> Labels {
@@ -107,12 +113,16 @@ fn labels(dir: &Path, system: &str) -> Labels {
             devices: "设备",
             quit: "退出 DeckHand",
             tip: "DeckHand 快捷面板",
+            update_title: "DeckHand 有新版本",
+            update_body: "{tag} 已发布，点击查看更新内容。",
         },
         _ => Labels {
             panel: "Open DeckHand",
             devices: "Devices",
             quit: "Quit DeckHand",
             tip: "DeckHand Quick Panel",
+            update_title: "DeckHand update available",
+            update_body: "{tag} is out. Click to see what's new.",
         },
     }
 }
@@ -122,6 +132,35 @@ fn refresh_tip(icon: &mut NOTIFYICONDATAW, dir: &Path) -> Labels {
     let tip = wide(labels.tip);
     icon.szTip[..tip.len()].copy_from_slice(&tip);
     labels
+}
+
+fn copy_wide(target: &mut [u16], text: &str) {
+    let text: Vec<u16> = text.encode_utf16().take(target.len() - 1).collect();
+    target[..text.len()].copy_from_slice(&text);
+    target[text.len()] = 0;
+}
+
+/// Shows a one-time balloon for a newer release, then remembers its tag.
+fn announce_update(icon: &mut NOTIFYICONDATAW, dir: &Path) {
+    let state = deckhand_core::update::UpdateState::load(dir);
+    let Some(release) = state.to_notify(crate::update::CURRENT) else {
+        return;
+    };
+    let tag = release.tag.clone();
+    let labels = refresh_tip(icon, dir);
+    copy_wide(&mut icon.szInfoTitle, labels.update_title);
+    copy_wide(&mut icon.szInfo, &labels.update_body.replace("{tag}", &tag));
+    icon.dwInfoFlags = NIIF_INFO;
+    icon.uFlags |= NIF_INFO;
+    let shown = unsafe { Shell_NotifyIconW(NIM_MODIFY, icon) } != 0;
+    // Later tooltip refreshes must not replay the balloon.
+    icon.uFlags &= !NIF_INFO;
+    if shown
+        && let Err(e) =
+            deckhand_core::update::UpdateState::update(dir, |s| s.notified_tag = Some(tag))
+    {
+        let _ = log(dir, &format!("无法保存更新提醒状态：{e}"));
+    }
 }
 
 fn menu(hwnd: HWND, labels: Labels) -> Option<Action> {
@@ -247,6 +286,9 @@ pub fn run(
             return Err(io::Error::last_os_error());
         }
         owner.0.store(receiver, Ordering::Release);
+        if enabled {
+            crate::update::watch(stop, dir, hwnd as isize, UPDATE_FOUND);
+        }
         let mut icon = NOTIFYICONDATAW {
             cbSize: size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: hwnd,
@@ -281,6 +323,7 @@ pub fn run(
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 match msg.message {
                     DEVICES_CHANGED => hub.changed(),
+                    UPDATE_FOUND if enabled => announce_update(&mut icon, dir),
                     RECREATE if enabled => {
                         refresh_tip(&mut icon, dir);
                         Shell_NotifyIconW(NIM_ADD, &icon);
@@ -288,6 +331,7 @@ pub fn run(
                     CLICK | CLICK_QUEUED if enabled && msg.hwnd == hwnd => {
                         let choice = match msg.lParam as u32 {
                             WM_LBUTTONUP => Some(Action::Open("flyout")),
+                            NIN_BALLOONUSERCLICK => Some(Action::Open(UPDATE_WINDOW)),
                             WM_RBUTTONUP if WaitForSingleObject(handle, 0) == WAIT_TIMEOUT => {
                                 let labels = refresh_tip(&mut icon, dir);
                                 Shell_NotifyIconW(NIM_MODIFY, &icon);
@@ -331,6 +375,10 @@ mod tests {
         let dir = temp.path();
         let zh = labels(dir, "zh-HK");
         assert_eq!(
+            zh.update_body.replace("{tag}", "v0.2.0"),
+            "v0.2.0 已发布，点击查看更新内容。"
+        );
+        assert_eq!(
             (zh.panel, zh.devices, zh.quit, zh.tip),
             (
                 "打开 DeckHand",
@@ -371,6 +419,15 @@ mod tests {
         assert_eq!(u32::from_be_bytes(between[16..20].try_into().unwrap()), 32);
         assert_eq!(ico_image(&ICON[..10], 16), None);
         assert_eq!(ico_image(b"not an icon at all", 16), None);
+    }
+
+    #[test]
+    fn wide_copy_truncates_and_terminates() {
+        let mut buf = [1u16; 4];
+        copy_wide(&mut buf, "abcdef");
+        assert_eq!(buf, [b'a' as u16, b'b' as u16, b'c' as u16, 0]);
+        copy_wide(&mut buf, "");
+        assert_eq!(buf[0], 0);
     }
 
     #[test]

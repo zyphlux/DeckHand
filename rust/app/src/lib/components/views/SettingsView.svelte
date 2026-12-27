@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { UiLanguageSetting } from "$lib/api/types";
   import { orderedPages } from "$lib/deck/rules";
-  import { displayPageName, hostError, t } from "$lib/i18n/index.svelte";
+  import { displayPageName, formatDateTime, hostError, t } from "$lib/i18n/index.svelte";
   import { appStore } from "$lib/state/app.svelte";
   import BrandMark from "$lib/icons/BrandMark.svelte";
   import Icon from "$lib/icons/Icon.svelte";
@@ -12,10 +12,14 @@
   let scrollEl: HTMLDivElement | undefined = $state();
   let busy = $state(false);
   let commsHighlight = $state(false);
+  let updateHighlight = $state(false);
 
   const profile = $derived(appStore.deck);
   const pages = $derived(profile ? orderedPages(profile) : []);
   const comms = $derived(appStore.devices?.CommsSync ?? null);
+  const update = $derived(appStore.update);
+  const latest = $derived(update?.Available ? update.Latest : null);
+  const version = $derived(update?.Current ?? APP_VERSION);
 
   const memorySummary = $derived.by(() => {
     const m = appStore.metrics;
@@ -32,20 +36,21 @@
     }
   });
 
-  // Scroll to #settings-comms when navigated via settings/comms (from Devices -> Audio).
+  // Scroll to a section when navigated via settings/comms (Devices -> Audio)
+  // or settings/update (the tray's update notification).
   $effect(() => {
     const sec = appStore.activeSection;
     void appStore.navigationSeq;
     const el = scrollEl;
-    if (!el || sec !== "comms") return;
-    const target = el.querySelector<HTMLElement>("#settings-comms");
+    if (!el || (sec !== "comms" && sec !== "update")) return;
+    const target = el.querySelector<HTMLElement>(`#settings-${sec}`);
     if (!target) return;
     queueMicrotask(() => {
       target.scrollIntoView({ behavior: "smooth", block: "start" });
-      commsHighlight = true;
-      setTimeout(() => {
-        commsHighlight = false;
-      }, 1200);
+      const set = (on: boolean) =>
+        sec === "comms" ? (commsHighlight = on) : (updateHighlight = on);
+      set(true);
+      setTimeout(() => set(false), 1200);
     });
   });
 
@@ -299,6 +304,89 @@
         {/if}
       </article>
 
+      <!-- Software update -->
+      <article
+        id="settings-update"
+        class={["settings-panel", { "is-highlighted": updateHighlight, "has-update": latest }]}
+      >
+        <div class="panel__head">
+          <div class="panel__title-group">
+            <span class="panel__icon panel__icon--accent">
+              <Icon name="refresh" size="sm" />
+            </span>
+            <h2 class="panel__title">{t("update.title")}</h2>
+          </div>
+        </div>
+
+        <div class="update-status" aria-live="polite">
+          <div class="update-status__text">
+            <span class="update-status__headline">
+              {#if latest}
+                {t("update.available", { tag: latest.Tag })}
+                {#if latest.Prerelease}
+                  <span class="tag tag--ochre">{t("update.preview")}</span>
+                {/if}
+              {:else if update?.CheckedAt}
+                {t("update.upToDate")}
+              {:else}
+                {t("update.neverChecked")}
+              {/if}
+            </span>
+            <span class="update-status__meta tabular">
+              <span>{t("update.current", { version })}</span>
+              {#if update?.CheckedAt}
+                <span>{t("update.checkedAt", { time: formatDateTime(new Date(update.CheckedAt)) })}</span>
+              {/if}
+            </span>
+          </div>
+
+          <div class="update-status__actions">
+            <button
+              type="button"
+              class={["btn", { "btn--ghost": latest }]}
+              disabled={appStore.updateChecking}
+              onclick={() => void appStore.checkUpdate()}
+            >
+              <span class={["update-spin", { "is-spinning": appStore.updateChecking }]}>
+                <Icon name="refresh" size="sm" />
+              </span>
+              <span>{appStore.updateChecking ? t("update.checking") : t("update.check")}</span>
+            </button>
+            {#if latest}
+              <button type="button" class="btn btn--primary" onclick={() => void appStore.openUpdate()}>
+                <Icon name="external-link" size="sm" />
+                <span>{t("update.open")}</span>
+              </button>
+            {/if}
+          </div>
+        </div>
+
+        {#if latest}
+          <details class="update-notes" open>
+            <summary>{t("update.notesLabel")}</summary>
+            <p class="update-notes__body">{latest.Notes.trim() || t("update.noNotes")}</p>
+          </details>
+          <p class="update-hint">{t("update.upgradeHint")}</p>
+        {/if}
+
+        <div class="setting-divider"></div>
+
+        <button
+          type="button"
+          class="sync-row"
+          role="switch"
+          aria-checked={update?.Enabled ?? true}
+          disabled={!update}
+          onclick={() => void appStore.setUpdateEnabled(!(update?.Enabled ?? true))}
+        >
+          <div class="sync-row__info">
+            <span class="sync-row__title">{t("update.autoLabel")}</span>
+            <span class="sync-row__sub sync-row__sub--wrap">{t("update.autoDesc")}</span>
+          </div>
+          <span class="switch" data-checked={update?.Enabled ?? true} aria-hidden="true"></span>
+        </button>
+      </article>
+
       <!-- About -->
       <article class="settings-panel">
         <div class="about-brand">
@@ -312,7 +400,7 @@
         <div class="about-list">
           <div class="about-row">
             <span class="about-key">{t("settings.version")}</span>
-            <span class="about-val tabular">{APP_VERSION}</span>
+            <span class="about-val tabular">{version}</span>
           </div>
           <div class="about-row">
             <span class="about-key">{t("about.hostStatus")}</span>
@@ -518,6 +606,109 @@
     background: var(--accent-solid);
     color: var(--accent-on-solid);
     font-weight: 600;
+  }
+
+  .settings-panel.has-update:not(.is-highlighted) {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border-subtle));
+  }
+
+  .update-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+    flex-wrap: wrap;
+  }
+
+  .update-status__text {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1 1 220px;
+  }
+
+  .update-status__headline {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .has-update .update-status__headline {
+    color: var(--accent);
+  }
+
+  .update-status__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    font-size: var(--type-caption);
+    color: var(--text-muted);
+  }
+
+  .update-status__actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .update-spin {
+    display: inline-flex;
+  }
+
+  .update-spin.is-spinning {
+    animation: update-spin 0.9s linear infinite;
+  }
+
+  @keyframes update-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .update-spin.is-spinning {
+      animation: none;
+    }
+  }
+
+  .update-notes {
+    border-radius: var(--radius-control);
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    padding: 8px 12px;
+  }
+
+  .update-notes summary {
+    cursor: pointer;
+    font-size: var(--type-caption);
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .update-notes__body {
+    margin: 8px 0 2px;
+    max-height: 180px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: var(--type-body);
+    line-height: 1.55;
+    color: var(--text-primary);
+  }
+
+  .update-hint {
+    margin: 0;
+    font-size: var(--type-caption);
+    color: var(--text-muted);
+  }
+
+  .sync-row__sub.sync-row__sub--wrap {
+    white-space: normal;
   }
 
   .tray-controls {
