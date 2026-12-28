@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DeckWidget } from "$lib/api/types";
 import { intersects, MAX_ROWS } from "$lib/deck/rules";
-import { reflowMove, reflowPlace, reflowResize } from "$lib/deck/reflow";
+import { reflowMove, reflowPlace, reflowRemove, reflowResize } from "$lib/deck/reflow";
 
 function w(id: string, X: number, Y: number, Width = 1, Height = 1): DeckWidget {
   return {
@@ -146,5 +146,36 @@ describe("reflowPlace", () => {
       c: "2,1 1x1",
       d: "0,2 4x1",
     });
+  });
+});
+
+describe("reflowRemove", () => {
+  it("lets the widgets below rise into the removed widget's row", () => {
+    const list = [w("vol", 0, 0, 4), w("mic", 0, 1, 4), w("a", 0, 2), w("b", 1, 2)];
+    const res = reflowRemove(list, "vol");
+    if (!res.ok) throw new Error("expected success");
+    expectNoOverlap(res.widgets);
+    expect(pos(res.widgets)).toEqual({ mic: "0,0 4x1", a: "0,1 1x1", b: "1,1 1x1" });
+  });
+
+  it("only fills the removed cells, so a wider widget below stays put", () => {
+    const list = [w("a", 0, 0), w("b", 1, 0), w("wide", 0, 1, 4)];
+    const res = reflowRemove(list, "a");
+    if (!res.ok) throw new Error("expected success");
+    expect(res.changed).toBe(false);
+    expect(pos(res.widgets)).toEqual({ b: "1,0 1x1", wide: "0,1 4x1" });
+  });
+
+  it("keeps gaps that were already on the page", () => {
+    // Row 1 is an intentional empty row; removing "a" must not close it.
+    const list = [w("a", 0, 0, 4), w("b", 0, 2, 4)];
+    const res = reflowRemove(list, "a");
+    if (!res.ok) throw new Error("expected success");
+    expect(res.changed).toBe(false);
+    expect(pos(res.widgets)).toEqual({ b: "0,2 4x1" });
+  });
+
+  it("reports failure for an unknown widget", () => {
+    expect(reflowRemove([w("a", 0, 0)], "missing").ok).toBe(false);
   });
 });
