@@ -39,9 +39,6 @@ export const zhCN = {
     devices: "设备",
     automate: "自动化",
     settings: "设置",
-    switchToLight: "浅色主题",
-    switchToDark: "深色主题",
-    themeTooltip: "切换深浅主题",
   },
 
   header: {
@@ -498,6 +495,7 @@ export const zhCN = {
     newAction: "新建操作",
     capture: "从当前状态开始",
     blank: "空白",
+    startFrom: "新场景的起点",
     refresh: "重新采集",
     output: "输出",
     mic: "麦克风",

@@ -240,6 +240,19 @@ export function reflowPlace(
 }
 
 /**
+ * Take a widget off the page and let the widgets below rise into the cells it
+ * freed. Like a drag, only those cells count: gaps that were already on the
+ * page stay, so a layout with deliberate spacing is not repacked.
+ */
+export function reflowRemove(widgets: DeckWidget[], widgetId: string): ReflowResult {
+  const removed = widgets.find((w) => w.Id === widgetId);
+  if (!removed) return { ok: false };
+  const others = widgets.filter((w) => w.Id !== widgetId);
+  const settled = floatIntoVacated(others, new Set(cellsOf(removed)));
+  return finish(others, new Map(settled.map((w) => [w.Id, w])));
+}
+
+/**
  * Write reflowed positions onto a page of `profile`, keeping every other field
  * from the profile so a concurrent edit to titles or targets is not lost.
  */

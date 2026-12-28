@@ -165,16 +165,25 @@
   <article class="panel" bind:this={editor}>
     <div class="form-actions">
       <h3 class="panel__title">{draft?.id ? t("automate.editScene") : t("sceneEditor.newScene")}</h3>
-      {#if draft}
-        <button class="btn" disabled={busy} onclick={() => startEdit()}>＋ {t("sceneEditor.newScene")}</button>
+      {#if draft?.id}
+        <button class="btn btn--ghost btn--sm" disabled={busy} onclick={() => startEdit()}>＋ {t("sceneEditor.newScene")}</button>
+      {:else if draft}
+        <!-- Which state a new scene starts from is a mode, not an action, so
+             it is a segmented choice; Save below stays the only primary. -->
+        <div class="segmented" role="group" aria-label={t("sceneEditor.startFrom")}>
+          <button type="button" class={["seg-btn", { "is-active": draft.capture }]}
+            aria-pressed={draft.capture} disabled={busy}
+            onclick={() => { if (!draft.capture) startEdit(); }}>{t("sceneEditor.capture")}</button>
+          <button type="button" class={["seg-btn", { "is-active": !draft.capture }]}
+            aria-pressed={!draft.capture} disabled={busy}
+            onclick={() => { if (draft.capture) startEdit(undefined, false); }}>{t("sceneEditor.blank")}</button>
+        </div>
       {/if}
     </div>
-    {#if !draft || !draft.id}
-      <div class="form-actions">
-        <button class={["btn", { "btn--primary": !draft || draft.capture }]} disabled={busy}
-          onclick={() => startEdit()}>{t("sceneEditor.capture")}</button>
-        <button class={["btn", { "btn--primary": draft && !draft.capture }]} disabled={busy}
-          onclick={() => startEdit(undefined, false)}>{t("sceneEditor.blank")}</button>
+    {#if !draft}
+      <div class="form-actions form-actions--start">
+        <button class="btn btn--primary" disabled={busy} onclick={() => startEdit()}>{t("sceneEditor.capture")}</button>
+        <button class="btn" disabled={busy} onclick={() => startEdit(undefined, false)}>{t("sceneEditor.blank")}</button>
       </div>
     {/if}
     {#if draft}
@@ -333,7 +342,12 @@
     gap: 8px;
   }
 
-  .form-actions button { min-height: 40px; }
+  .form-actions--start {
+    justify-content: flex-start;
+  }
+
+  .form-actions > .btn { min-height: 40px; }
+  .form-actions > .btn--sm { min-height: 32px; }
 
   @media (max-width: 859px) {
     .studio-grid {

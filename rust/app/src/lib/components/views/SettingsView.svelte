@@ -622,43 +622,6 @@
     background: var(--border-subtle);
   }
 
-  .segmented {
-    display: inline-flex;
-    align-items: stretch;
-    gap: 3px;
-    padding: 3px;
-    border-radius: var(--radius-control);
-    background: var(--bg-inset);
-    border: 1px solid var(--border-subtle);
-  }
-
-  .seg-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    height: 30px;
-    padding: 0 11px;
-    border-radius: 5px;
-    font-size: var(--type-caption);
-    font-weight: 500;
-    color: var(--text-secondary);
-    white-space: nowrap;
-    transition:
-      background-color var(--dur-state) var(--ease-snap),
-      color var(--dur-state) var(--ease-snap);
-  }
-
-  .seg-btn:hover:not(.is-active) {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-
-  .seg-btn.is-active {
-    background: var(--accent-solid);
-    color: var(--accent-on-solid);
-    font-weight: 600;
-  }
 
   .settings-panel.has-update:not(.is-highlighted) {
     border-color: color-mix(in srgb, var(--accent) 45%, var(--border-subtle));

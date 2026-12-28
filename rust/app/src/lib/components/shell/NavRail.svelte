@@ -32,10 +32,6 @@
   });
 
   const updateBadge = $derived(appStore.update?.Available === true);
-
-  const themeLabel = $derived(
-    appStore.theme === "dark" ? t("nav.switchToLight") : t("nav.switchToDark")
-  );
 </script>
 
 <nav class="nav-rail" aria-label={t("nav.aria")}>
@@ -67,21 +63,6 @@
         <span class="nav-btn__label">{t(item.labelKey)}</span>
       </button>
     {/each}
-  </div>
-
-  <div class="nav-rail__foot">
-    <button
-      type="button"
-      class="nav-btn nav-btn--theme"
-      aria-label={t("nav.themeTooltip")}
-      title={themeLabel}
-      onclick={() => appStore.toggleTheme()}
-    >
-      <span class="nav-btn__icon" aria-hidden="true">
-        <Icon name={appStore.theme === "dark" ? "sun" : "moon"} size="md" />
-      </span>
-      <span class="nav-btn__label">{themeLabel}</span>
-    </button>
   </div>
 </nav>
 
@@ -126,13 +107,6 @@
     flex-direction: column;
     gap: 4px;
     padding: 8px 6px;
-  }
-
-  .nav-rail__foot {
-    padding: 8px 6px;
-    border-top: 1px solid var(--border-subtle);
-    display: flex;
-    flex-direction: column;
   }
 
   .nav-btn {
@@ -219,8 +193,7 @@
       display: inline;
     }
 
-    .nav-rail__items,
-    .nav-rail__foot {
+    .nav-rail__items {
       padding: 8px 10px;
     }
 
@@ -257,15 +230,6 @@
       padding: 4px 6px;
     }
 
-    .nav-rail__foot {
-      padding: 4px 6px 4px 4px;
-      border-top: none;
-      border-left: 1px solid var(--border-subtle);
-      flex-direction: row;
-      align-items: center;
-      flex-shrink: 0;
-    }
-
     .nav-btn {
       flex: 1 1 0%;
       height: 100%;
@@ -289,16 +253,6 @@
       display: inline;
       font-size: 10px;
       line-height: 1.1;
-    }
-
-    .nav-btn--theme {
-      flex: 0 0 auto;
-      width: 40px;
-      height: 40px;
-    }
-
-    .nav-btn--theme .nav-btn__label {
-      display: none;
     }
   }
 </style>

@@ -219,8 +219,8 @@
   }
 
   .header-icon-btn {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
     border-radius: 6px;
     display: inline-flex;
     align-items: center;

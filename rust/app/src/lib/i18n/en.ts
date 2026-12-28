@@ -37,9 +37,6 @@ export const en = {
     devices: "Devices",
     automate: "Automate",
     settings: "Settings",
-    switchToLight: "Light theme",
-    switchToDark: "Dark theme",
-    themeTooltip: "Toggle theme",
   },
 
   header: {
@@ -496,6 +493,7 @@ export const en = {
     newAction: "New action",
     capture: "Start from current state",
     blank: "Blank",
+    startFrom: "Start new scene from",
     refresh: "Refresh values",
     output: "Output",
     mic: "Microphone",

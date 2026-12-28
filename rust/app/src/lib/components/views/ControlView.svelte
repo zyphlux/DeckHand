@@ -21,7 +21,7 @@
     resizePageColumns,
     updateWidget,
   } from "$lib/deck/rules";
-  import { applyLayout, reflowPlace } from "$lib/deck/reflow";
+  import { applyLayout, reflowPlace, reflowRemove } from "$lib/deck/reflow";
   import { reorderStackedWidget } from "$lib/deck/stacked";
   import {
     resolveAddStep,
@@ -555,6 +555,24 @@
     return applyLayout(base, pageId, res.widgets).profile ?? base;
   }
 
+  /**
+   * After a widget leaves `pageId`, let the widgets under it rise into its
+   * cells so removal doesn't leave a hole the user must tidy by hand. Part of
+   * the same undo step as the removal. Falls back to `after` unchanged.
+   */
+  function closeGapLeftBy(
+    before: DeckProfile,
+    after: DeckProfile,
+    pageId: string,
+    widgetId: string
+  ): DeckProfile {
+    const page = before.Pages.find((p) => p.Id === pageId);
+    if (!page) return after;
+    const res = reflowRemove(page.Widgets, widgetId);
+    if (!res.ok || !res.changed) return after;
+    return applyLayout(after, pageId, res.widgets).profile ?? after;
+  }
+
   function handleUpdateLayout(layout: DeckWidget[], movedId: string | null): void {
     if (!currentPage) return;
     const pageId = currentPage.Id;
@@ -580,7 +598,7 @@
       if (updated.error || !updated.profile) {
         throw new Error(updated.error ?? t("deck.removeFailed"));
       }
-      return updated.profile;
+      return closeGapLeftBy(base, updated.profile, pageId, widgetId);
     });
     if (!res.ok) {
       appStore.showToast(res.error || t("deck.removeFailed"), true);
@@ -653,7 +671,7 @@
           targetName ? t("contextMenu.noSpaceTargetPage", { page: targetName }) : t("deck.noSpace")
         );
       }
-      return updated.profile;
+      return closeGapLeftBy(base, updated.profile, pageId, widget.Id);
     });
     if (!res.ok) {
       appStore.showToast(res.error || t("deck.noSpace"), true);
@@ -1063,13 +1081,14 @@
 
         <button
           type="button"
-          class="header-icon-btn"
+          class="edit-btn"
           title={`${t("header.editPanel")} (E)`}
           aria-label={t("header.editPanel")}
           disabled={!appStore.deck}
           onclick={enterEditMode}
         >
           <Icon name="edit" size="sm" />
+          <span class="hide-narrow">{t("common.edit")}</span>
         </button>
       {:else}
         <button
@@ -1463,9 +1482,11 @@
     flex-shrink: 0;
   }
 
+  /* 32 px keeps undo/redo an easy target during editing while the group
+     (with padding and border) still fits the 44 px top bar. */
   .history-btn {
-    width: 26px;
-    height: 24px;
+    width: 32px;
+    height: 32px;
     border-radius: 4px;
     display: inline-flex;
     align-items: center;
@@ -1477,7 +1498,7 @@
   }
 
   .history-btn--menu {
-    width: 20px;
+    width: 22px;
   }
 
   .history-btn:hover:not(:disabled),
@@ -1552,8 +1573,8 @@
   }
 
   .header-icon-btn {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
     border-radius: 6px;
     display: inline-flex;
     align-items: center;
@@ -1580,7 +1601,7 @@
     align-items: center;
     justify-content: center;
     gap: 5px;
-    height: 30px;
+    height: 32px;
     padding: 0 10px;
     border-radius: 6px;
     border: 1px solid var(--border-subtle);
